@@ -27,6 +27,11 @@ each breaking change ships a Copier migration or an upgrade note.
   `*.rs`, .NET `*.cs`, Flutter `*.dart`). A `Dockerfile` or a YAML file in a Python project skips
   ruff. A project widens the glob in `project.config`; the writing rule keeps
   running on Markdown and on source comments (issue 25).
+- `scripts/setup` exits 0 on a project without its lockfile: it installs the tools, then skips
+  `INSTALL_CMD` with a warning that names the lock command and the failing `lockfiles` gate
+  (`INSTALL_LOCKFILE` and `INSTALL_LOCK_CMD` per profile). Another `INSTALL_CMD` failure still
+  fails setup. `docs/adopting.md` says to commit the lockfile first and to keep the Python tools
+  in `[dependency-groups]` (issue 12).
 
 ### Upgrade notes
 

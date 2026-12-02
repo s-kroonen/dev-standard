@@ -449,7 +449,23 @@ expect_out "pytest count: zero tests stay zero with addopts -q" "^0$" listed TES
 expect "pytest count: zero tests still fail test-count with addopts -q" 1 scripts/check test
 setopts "-q"
 expect_out "pytest count: scripts/check test counts the tests with addopts -q" "PASS test-count \(2 tests\)" scripts/check test
-git checkout -q check.config src pyproject.toml project.config
+
+echo "-- scripts/setup without the lockfile (issue 12)"
+# The tools come from PATH (the pinned ones of this repository): no download of the binaries here.
+printf '#!/usr/bin/env bash\nexit 0\n' > scripts/install-tools
+mv uv.lock "$work/uv.lock.bak"
+expect "setup: a Python project without uv.lock exits 0" 0 scripts/setup
+expect_out "setup: ... and warns with the command and the gate" "no uv.lock.*uv lock.*lockfiles. gate fails" scripts/setup
+expect "setup: scripts/check deps still fails without the lockfile" 1 scripts/check deps
+expect_out "setup: ... and names the manifest" "no lockfile: pyproject.toml" scripts/check deps
+mv "$work/uv.lock.bak" uv.lock
+expect "setup: with uv.lock the install runs and exits 0" 0 scripts/setup
+printf 'INSTALL_CMD="exit 7"\n' >> project.config
+expect "setup: another INSTALL_CMD failure still fails setup (its exit code)" 7 scripts/setup
+mv uv.lock "$work/uv.lock.bak"
+expect "setup: a failing INSTALL_CMD without the lockfile is skipped, not run" 0 scripts/setup
+mv "$work/uv.lock.bak" uv.lock
+git checkout -q check.config src pyproject.toml project.config scripts
 )
 
 

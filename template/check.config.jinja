@@ -28,6 +28,8 @@ OPENGREP_OPEN_RULESETS="dockerfile generic/secrets yaml/github-actions"
 # Python with uv (lockfile uv.lock); ruff, mypy, pytest (+pytest-cov) as dev dependencies.
 # The canary folders hold planted problems: the gates skip them (inside a case the paths don't match).
 INSTALL_CMD="uv sync --frozen"
+INSTALL_LOCKFILE="uv.lock"   # scripts/setup skips INSTALL_CMD with a warning while this file is missing
+INSTALL_LOCK_CMD="uv lock"   # what the warning tells a person to run
 RUFF_EXCLUDE="--config 'extend-exclude=[\"tests/quality-canary\", \"tests/security-canary\", \"spikes\", \".specify\"]'"
 FORMAT_CMD="uv run ruff format --check $RUFF_EXCLUDE ."
 FORMAT_FILE_CMD="uv run ruff format {file}"   # after each edit by the agent (.claude/hooks/format-file.sh)
@@ -56,6 +58,8 @@ OPENGREP_OPEN_RULESETS="python dockerfile generic/secrets yaml/github-actions"
 # Tested 2026-11-24. The canary folders are excluded here and in .prettierignore; keep tsconfig
 # "include" on your source folders (not ".").
 INSTALL_CMD="npm ci --ignore-scripts"
+INSTALL_LOCKFILE="package-lock.json"   # scripts/setup skips INSTALL_CMD with a warning while this file is missing
+INSTALL_LOCK_CMD="npm install --package-lock-only"   # what the warning tells a person to run
 FORMAT_CMD="npx prettier --check ."
 FORMAT_FILE_CMD="npx prettier --write {file}"
 LINT_FILE_CMD="npx eslint --max-warnings=0 {file}"
@@ -78,6 +82,8 @@ OPENGREP_EXCLUDE_RULES="opengrep.rules.open.typescript.react.best-practice.react
 {%- elif stack == 'rust' %}
 # Rust with cargo. Tested 2026-11-24 (fmt, clippy, test, test count, ignore marker).
 INSTALL_CMD="cargo fetch --locked"
+INSTALL_LOCKFILE="Cargo.lock"   # scripts/setup skips INSTALL_CMD with a warning while this file is missing
+INSTALL_LOCK_CMD="cargo generate-lockfile"   # what the warning tells a person to run
 FORMAT_CMD="cargo fmt --all -- --check"
 FORMAT_FILE_CMD="rustfmt --edition 2021 {file}"   # keep the edition of Cargo.toml
 LINT_FILE_CMD="none"   # clippy works on the whole crate: the Stop hook runs it
@@ -120,6 +126,8 @@ OPENGREP_OPEN_RULESETS="csharp dockerfile generic/secrets yaml/github-actions"
 {%- elif stack == 'flutter' %}
 # Flutter / Dart. Partly unverified (test listing); no SAST rules exist for Dart.
 INSTALL_CMD="flutter pub get --enforce-lockfile"
+INSTALL_LOCKFILE="pubspec.lock"   # scripts/setup skips INSTALL_CMD with a warning while this file is missing
+INSTALL_LOCK_CMD="flutter pub get"   # what the warning tells a person to run
 FORMAT_CMD="dart format --output=none --set-exit-if-changed lib test"
 FORMAT_FILE_CMD="dart format {file}"
 LINT_FILE_CMD="none"   # flutter analyze works on the whole project: the Stop hook runs it
