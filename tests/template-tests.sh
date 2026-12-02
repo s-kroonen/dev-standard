@@ -409,7 +409,24 @@ expect_out "lint-file hook: ... and names the file" "unused.py" lintin
 printf '"""Unused."""\n' > src/t/unused.py
 expect "lint-file hook: a clean python file exits 0" 0 lintin
 rm -f src/t/unused.py
-git checkout -q check.config src
+
+echo "-- test count keeps the project's pytest options (issue 14)"
+# listed <var>: how many lines the profile's list command prints (the number scripts/check counts)
+listed() { bash -c 'source ./check.config; [[ -f project.config ]] && source ./project.config; bash -c "${!1}" 2>/dev/null | grep -c . || true' _ "$1"; }
+setopts() { sed -i '/^addopts/d' pyproject.toml; [[ -z "$1" ]] || sed -i "s|^\[tool.pytest.ini_options\]|&\naddopts = \"$1\"|" pyproject.toml; }
+setopts "-ra -q"
+expect_out "pytest count: the plain 'grep ::' filter finds 0 tests with addopts -q (the bug)" "^0$" bash -c "uv run pytest --collect-only -q 2>/dev/null | grep -c '::' || true"
+for o in "" "-ra" "-ra -q" "-ra -q -q" "-qqq" "--import-mode=importlib" "--import-mode=importlib -q" "-p no:cacheprovider -q"; do
+    setopts "$o"
+    expect_out "pytest count: addopts [$o] lists the 2 tests" "^2$" listed TEST_LIST_CMD
+    expect_out "pytest count: addopts [$o] lists the 1 safety test" "^1$" listed SAFETY_TEST_LIST_CMD
+done
+setopts "-q -m nomatch"
+expect_out "pytest count: zero tests stay zero with addopts -q" "^0$" listed TEST_LIST_CMD
+expect "pytest count: zero tests still fail test-count with addopts -q" 1 scripts/check test
+setopts "-q"
+expect_out "pytest count: scripts/check test counts the tests with addopts -q" "PASS test-count \(2 tests\)" scripts/check test
+git checkout -q check.config src pyproject.toml
 )
 
 

@@ -34,14 +34,18 @@ LINT_CMD="uv run ruff check $RUFF_EXCLUDE ."
 TYPECHECK_CMD="uv run mypy --exclude '^(tests/(quality|security)-canary|spikes|\.specify)/' ."
 PYTEST_IGNORE="--ignore=tests/quality-canary --ignore=tests/security-canary --ignore=spikes"
 TEST_CMD="uv run pytest -q $PYTEST_IGNORE"
-TEST_LIST_CMD="uv run pytest --collect-only -q $PYTEST_IGNORE 2>/dev/null | grep '::'"
+# The project's own pytest options (addopts: --import-mode, -p, --rootdir, -q) stay in effect. Each -q
+# lowers the verbosity: one -q lists `path::test`, two or more list `path: N` per file; the filter
+# prints one line per test for both forms (the count is the number of lines).
+PYTEST_TEST_LINES="awk '/::/ {print; next} /^[^[:space:]]+: [0-9]+\$/ {for (i = 0; i < \$NF; i++) print \$1}'"
+TEST_LIST_CMD="uv run pytest --collect-only -q $PYTEST_IGNORE 2>/dev/null | $PYTEST_TEST_LINES"
 SKIP_MARKERS='@pytest\.mark\.(skip|skipif|xfail)|pytest\.skip\(|unittest\.skip'
 ASSERT_PATTERN='(^|[^a-z_])assert[ (]|pytest\.raises|self\.assert'
 BUILD_CMD="uv build --quiet"
 COVERAGE_CMD="uv run pytest -q $PYTEST_IGNORE --cov --cov-report=xml:coverage.xml"
 COVERAGE_FILE="coverage.xml"
 SAFETY_TEST_CMD="uv run pytest -q $PYTEST_IGNORE -m safety"
-SAFETY_TEST_LIST_CMD="uv run pytest --collect-only -q $PYTEST_IGNORE -m safety 2>/dev/null | grep '::'"
+SAFETY_TEST_LIST_CMD="uv run pytest --collect-only -q $PYTEST_IGNORE -m safety 2>/dev/null | $PYTEST_TEST_LINES"
 OPENGREP_OPEN_RULESETS="python dockerfile generic/secrets yaml/github-actions"
 {%- elif stack == 'node' %}
 # Node / TypeScript with npm: prettier, eslint + typescript-eslint, tsc, vitest (+ @vitest/coverage-v8).

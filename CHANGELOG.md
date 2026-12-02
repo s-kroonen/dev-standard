@@ -18,6 +18,10 @@ each breaking change ships a Copier migration or an upgrade note.
   secrets tripped the push protection on the first push to a public repository. `sast` and
   `canary` fail in CI and skip locally when the folder is missing; the CI jobs fetch the rules
   first (issue 3).
+- The Python profile counts tests whatever `-q` level the project's pytest `addopts` adds: the
+  list commands (`TEST_LIST_CMD`, `SAFETY_TEST_LIST_CMD`) keep the project's options and read
+  both `path::test` lines and `path: N` lines. `test-count` reported 0 tests with `addopts = "-ra -q"`
+  (issue 14).
 
 ### Upgrade notes
 
