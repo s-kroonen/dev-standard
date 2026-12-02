@@ -50,6 +50,9 @@ each breaking change ships a Copier migration or an upgrade note.
 
 ### Upgrade notes
 
+- `tests/hooks/cases.tsv` is a rendered template file (`cases.tsv.jinja` in the standard): the rows of
+  the work-type branches follow the project's AI levels. The file keeps its path in the project and
+  stays a standard file that every update replaces. Own cases go into `tests/hooks/project-cases.tsv`.
 - A project that committed `.opengrep/rules/open/` removes it from git once:
   `git rm -r --cached .opengrep/rules/open`, then commit. The update adds the folder to
   `.gitignore`; `scripts/post-update` reports a tracked folder.
