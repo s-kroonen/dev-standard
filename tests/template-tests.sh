@@ -472,6 +472,19 @@ rm -rf "$rr" "$work/rr-work"
 echo "== hooks cases (jq, python3 and sed parsers)"
 (cd py && expect_out "hooks: all parsers" "PASS hooks \([0-9]+ cases x 3 parsers: sed python jq\)" scripts/check hooks)
 
+echo "== hooks cases render per AI level: all 16 combinations of the four levels"
+for fl in ai-assist agentic; do for bl in ai-assist agentic; do for rl in ai-assist agentic; do for ul in ai-assist agentic; do
+    d="lv-$fl-$bl-$rl-$ul"
+    uvx --from copier==9.7.1 copier copy --trust --defaults --skip-tasks --vcs-ref HEAD "$here" "$d" \
+        --data project_name=T --data issue_key=TST --data stack=none --data platform=github \
+        --data feature_level="$fl" --data bug_level="$bl" --data release_level="$rl" --data update_level="$ul" >/dev/null 2>&1
+    commit_all "$d" >/dev/null 2>&1
+    (cd "$d" && expect_out "levels $fl/$bl/$rl/$ul: scripts/check hooks passes" "PASS hooks" scripts/check hooks)
+done; done; done; done
+# the failing case: a row that assumes the other level is red
+(cd lv-agentic-agentic-agentic-agentic && printf '2\tdev\tbash\tgit switch -c feat/APP-9-x\n' >> tests/hooks/project-cases.tsv \
+    && expect "levels: a case that assumes ai-assist fails on an agentic project" 1 scripts/check hooks)
+
 echo "== verify-package (network)"
 v="$here/template/scripts/verify-package"
 expect "verify-package: pypi requests exists" 0 "$v" pypi requests
