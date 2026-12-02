@@ -44,6 +44,9 @@ a diff to review.
    extras, so tools only in `[project.optional-dependencies]` are missing at the first check.
    Then run `scripts/setup` and `scripts/check all`. Fix what the checks find in project code; decide
    the stack layer with `/stack-layer`. Commit `.copier-answers.yml`.
+   An existing suite that takes longer than the Stop hook allows (`STOP_TIMEOUT`, 540 s) needs
+   `STOP_STAGES="fast"` in `project.config`: the hook then skips `test` and `build`, and CI runs them.
+   A person sets that line, see `docs/process/stack-layer.md` of the project.
 7. Open the PR, label `guardrail-change` (set by a maintainer), then `scripts/repo-settings apply`.
 
 After the merge the project updates like any other: `scripts/update-standard <KEY-n>`

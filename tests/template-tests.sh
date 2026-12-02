@@ -400,6 +400,18 @@ sed -i 's|^BUILD_CMD=.*|BUILD_CMD="false"|' check.config
 expect "stop hook: blocks (exit 2) when the build fails" 2 stop
 sed -i 's|^STOP_STAGES=.*|STOP_STAGES="fast test"|' check.config
 expect "stop hook: STOP_STAGES without build ignores the build" 0 stop
+echo "-- hooks: the Stop hook under its time limit (issue 11)"
+cp project.config "$work/project.config.stop"
+printf 'STOP_STAGES="test"\nSTOP_TIMEOUT=4\nTEST_CMD="sleep 60"\n' >> project.config
+stopout() { rm -rf .git/agent-checks; CLAUDE_PROJECT_DIR=$PWD bash .claude/hooks/run-checks.sh 2>&1; }
+t0=$SECONDS
+expect "stop hook: a stage over STOP_TIMEOUT lets the agent stop (exit 0)" 0 bash -c 'rm -rf .git/agent-checks; CLAUDE_PROJECT_DIR=$PWD bash .claude/hooks/run-checks.sh >/dev/null 2>&1'
+expect_out "stop hook: ... and says the stages took longer than the hook allows" "took longer than the Stop hook allows.*STOP_STAGES=fast in project.config" stopout
+[[ $((SECONDS - t0)) -lt 40 ]] && echo "ok   stop hook: ... within the limit, not after the 60 s stage" | tee -a "$res" || echo "FAIL stop hook: the limit did not end the stage" | tee -a "$res"
+expect "stop hook: a timeout is not a failing run (no failure count, no pass mark)" 0 bash -c '[ ! -e .git/agent-checks/failures ] && [ ! -e .git/agent-checks/passed ]'
+printf 'TEST_CMD="false"\n' >> project.config
+expect "stop hook: a stage that fails inside the limit still blocks (exit 2)" 2 bash -c 'rm -rf .git/agent-checks; CLAUDE_PROJECT_DIR=$PWD bash .claude/hooks/run-checks.sh >/dev/null 2>&1'
+cp "$work/project.config.stop" project.config
 
 echo "-- hook: LINT_FILE_CMD (ruff) reports a problem to the agent"
 printf 'import os\n' > src/t/unused.py

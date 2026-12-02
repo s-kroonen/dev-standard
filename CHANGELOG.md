@@ -37,6 +37,9 @@ each breaking change ships a Copier migration or an upgrade note.
   when an assignment builds the query before the call. `pipeline.execute(run.id, ...)`,
   parameterised queries and ORM statements stay silent. The canary keeps the planted
   injection and adds a variable form and two silent cases (issue 9).
+- The Stop hook runs its stages under `STOP_TIMEOUT` (default 540 s, below the 600 s hook limit).
+  A slower suite ends with a message that a person sets `STOP_STAGES=fast` in `project.config`; the
+  hook does not report it as a failing check. The default `STOP_STAGES` stay (issue 11).
 
 ### Upgrade notes
 
