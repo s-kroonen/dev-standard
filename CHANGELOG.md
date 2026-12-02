@@ -32,6 +32,11 @@ each breaking change ships a Copier migration or an upgrade note.
   (`INSTALL_LOCKFILE` and `INSTALL_LOCK_CMD` per profile). Another `INSTALL_CMD` failure still
   fails setup. `docs/adopting.md` says to commit the lockfile first and to keep the Python tools
   in `[dependency-groups]` (issue 12).
+- The SQL sink of `fastapi-input-to-dangerous-sink` matches an `.execute()` call whose query is
+  built from parts: an f-string, `+`, `%`, `.format(...)`, or `text(...)` around one of those, also
+  when an assignment builds the query before the call. `pipeline.execute(run.id, ...)`,
+  parameterised queries and ORM statements stay silent. The canary keeps the planted
+  injection and adds a variable form and two silent cases (issue 9).
 
 ### Upgrade notes
 

@@ -450,6 +450,58 @@ expect "pytest count: zero tests still fail test-count with addopts -q" 1 script
 setopts "-q"
 expect_out "pytest count: scripts/check test counts the tests with addopts -q" "PASS test-count \(2 tests\)" scripts/check test
 
+echo "-- fastapi rule: the SQL sink is a query built from parts (issue 9)"
+cr=".opengrep/rules/custom/fastapi-security.yaml"; canary="tests/security-canary/python/fastapi_app.py"
+flagged() { opengrep scan --config "$cr" --quiet --json "$1" 2>/dev/null | jq -r '.results[].start.line' | sort -n | tr '\n' ' '; }
+planted() { grep -n '# V:' "$1" | cut -d: -f1 | sort -n | tr '\n' ' '; }
+expect "fastapi rule: the findings on the canary are exactly the planted V: lines" 0 test "$(flagged "$canary")" = "$(planted "$canary")"
+expect_out "fastapi rule: the canary plants the SQL injection" "V:SQLI" grep -n "V:SQLI" "$canary"
+mkdir -p "$work/sql"
+cat > "$work/sql/unsafe.py" <<'EOF2'
+from fastapi import FastAPI
+from sqlalchemy import text
+api = FastAPI()
+@api.get("/1")
+def a(n: str, s): return s.execute(f"SELECT {n}")  # V:fstring
+@api.get("/2")
+def b(n: str, s): return s.execute("SELECT " + n)  # V:plus
+@api.get("/3")
+def c(n: str, s): return s.execute("SELECT %s" % n)  # V:percent
+@api.get("/4")
+def d(n: str, s): return s.execute("SELECT {}".format(n))  # V:format
+@api.get("/5")
+def e(n: str, s): return s.execute(text(f"SELECT {n}"))  # V:text
+@api.get("/6")
+def f(n: str, repo): return repo.db.execute(text("SELECT " + n))  # V:receiver
+@api.get("/7")
+def g(n: str, s):
+    q = f"SELECT {n}"
+    return s.execute(q)  # V:variable
+EOF2
+cat > "$work/sql/safe.py" <<'EOF2'
+from fastapi import FastAPI
+from sqlalchemy import select, text
+api = FastAPI()
+@api.get("/1")
+def a(run_id: str, pipeline): return pipeline.execute(run_id, 1)
+@api.get("/2")
+def b(n: str, s): return s.execute(text("SELECT x WHERE id = :id"), {"id": n})
+@api.get("/3")
+def c(n: str, s): return s.execute("SELECT x WHERE id = ?", (n,))
+@api.get("/4")
+def d(n: str, s): return s.execute(select(Item).where(Item.id == n))
+@api.get("/5")
+def e(n: str, repo): return repo.db.execute(n)
+EOF2
+expect "fastapi rule: every built-query form is found (7 forms, receivers included)" 0 test "$(flagged "$work/sql/unsafe.py")" = "$(planted "$work/sql/unsafe.py")"
+expect_out "fastapi rule: ... 7 findings" "^7$" bash -c "opengrep scan --config $cr --quiet --json $work/sql/unsafe.py 2>/dev/null | jq '.results | length'"
+expect "fastapi rule: pipeline.execute, parameterised queries and ORM statements are not found" 0 test -z "$(flagged "$work/sql/safe.py")"
+expect "fastapi rule: opengrep --error fails on the unsafe file" 1 opengrep scan --config "$cr" --quiet --error "$work/sql/unsafe.py"
+expect "fastapi rule: opengrep --error passes on the safe file" 0 opengrep scan --config "$cr" --quiet --error "$work/sql/safe.py"
+expect "fastapi rule: the stacks/ copy equals the template rule" 0 diff "$cr" "$here/stacks/python/rules/fastapi-security.yaml"
+expect "fastapi rule: the stacks/ copy of the canary equals the template canary" 0 diff "$canary" "$here/stacks/python/canary/fastapi_app.py"
+rm -rf "$work/sql"
+
 echo "-- scripts/setup without the lockfile (issue 12)"
 # The tools come from PATH (the pinned ones of this repository): no download of the binaries here.
 printf '#!/usr/bin/env bash\nexit 0\n' > scripts/install-tools
