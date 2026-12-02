@@ -104,6 +104,7 @@ TRIVY_IMAGE="aquasec/trivy:0.76.1"
 OPENGREP_IMAGE=""
 OPENGREP_RULES=".opengrep/rules/custom"
 OPENGREP_EXCLUDE_RULES=""
+OPENGREP_OPEN_RULESETS=""
 [[ -f check.config ]] && source ./check.config
 [[ -f project.config ]] && source ./project.config   # the project's values win over the standard's
 
@@ -605,7 +606,18 @@ deps_report() {
         || skip "deps-report: findings above (or osv.dev unreachable); review, they don't block"
 }
 
+# The open rule sets are a download (scripts/update-rules at OPENGREP_RULES_COMMIT), not committed:
+# scripts/setup fetches them. Without them the scan would run on the custom rules only.
+open_rules_missing() {
+    [[ " $OPENGREP_RULES " == *" .opengrep/rules/open "* && -n "$OPENGREP_OPEN_RULESETS" && ! -f .opengrep/rules/open/SOURCE ]]
+}
+
 sast() {
+    if open_rules_missing; then
+        if in_ci; then fail "sast (open rule sets not vendored)"; echo "  run scripts/update-rules (scripts/setup does) before this stage."
+        else skip "sast (open rule sets not vendored: run scripts/setup)"; fi
+        return
+    fi
     local args=()
     mapfile -d '' args < <(opengrep_args)
     # .semgrepignore keeps the canaries, spikes and public client config out of the normal scan.
@@ -623,6 +635,11 @@ config() {
 canary() {
     bold "── canary ($CANARY_DIR)"
     if [[ ! -f "$CANARY_DIR/expected.txt" ]]; then skip "canary (no $CANARY_DIR/expected.txt)"; return; fi
+    if open_rules_missing; then
+        if in_ci; then fail "canary (open rule sets not vendored)"; echo "  run scripts/update-rules (scripts/setup does) before this stage."
+        else skip "canary (open rule sets not vendored: run scripts/setup)"; fi
+        return
+    fi
     local work; work="$(mktemp -d)"
     mkdir -p "$work/target" "$work/rules" "$work/out"
     cp -r "$CANARY_DIR/." "$work/target/"

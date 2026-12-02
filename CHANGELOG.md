@@ -6,6 +6,25 @@ between its own and the new one; `scripts/update-standard` prints them. Versioni
 required check or a new manual step is a breaking change (minor while the major version is 0), and
 each breaking change ships a Copier migration or an upgrade note.
 
+## v0.3.1 (unreleased)
+
+### Fixed
+
+- `tests/hooks/cases.tsv` renders per AI level (`cases.tsv.jinja`), so `scripts/check hooks` passes
+  with every combination of `feature_level`, `bug_level`, `release_level` and `update_level`
+  (issue 8).
+- The vendored opengrep rule sets (`.opengrep/rules/open/`) are git-ignored: a download that
+  `scripts/setup` fetches at the pinned commit; git does not track it. Their documented example
+  secrets tripped the push protection on the first push to a public repository. `sast` and
+  `canary` fail in CI and skip locally when the folder is missing; the CI jobs fetch the rules
+  first (issue 3).
+
+### Upgrade notes
+
+- A project that committed `.opengrep/rules/open/` removes it from git once:
+  `git rm -r --cached .opengrep/rules/open`, then commit. The update adds the folder to
+  `.gitignore`; `scripts/post-update` reports a tracked folder.
+
 ## v0.3.0
 
 ### Added

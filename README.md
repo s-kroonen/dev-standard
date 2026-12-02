@@ -56,7 +56,7 @@ uvx --from copier==9.7.1 copier copy --trust gh:<owner>/dev-standard ./my-projec
 ```
 
 Copier asks the [questions](#questions), writes the files, then runs its tasks: `git init` (branch
-`dev`), `specify init` + the preset, constitution sync, and vendoring the opengrep rule sets.
+`dev`), `specify init` + the preset, constitution sync, and vendoring the opengrep rule sets (git-ignored: a download at the pinned commit; `scripts/setup` fetches it on every clone).
 `--trust` is needed because of those tasks. Nothing is committed. Always generate from `gh:<owner>/dev-standard` (or an
 absolute path or URL): Copier stores the source in `.copier-answers.yml`, and a relative path stops
 `copier update` with "Updating is only supported in git-tracked templates".

@@ -133,7 +133,7 @@ if [[ "$(answer use_speckit)" == true ]] && ! git -C "$scratch/src" diff --quiet
     else notes+=("WARNING: the Spec Kit preset changed but could not be installed again: run  specify preset remove dev-standard  and  specify preset add --dev <standard>/speckit-preset (specify-cli ${ver:-1.4.4})"); fi
 fi
 bash scripts/post-update || notes+=("WARNING: scripts/post-update reported a problem (see above).")
-[[ "$(grep -E '^OPENGREP_RULES_COMMIT=' check.config)" == "$rules_before" ]] || notes+=("OPENGREP_RULES_COMMIT changed: the vendored rule sets were refreshed (review the diff of .opengrep/rules/open/).")
+[[ "$(grep -E '^OPENGREP_RULES_COMMIT=' check.config)" == "$rules_before" ]] || notes+=("OPENGREP_RULES_COMMIT changed: the vendored rule sets were refreshed (git-ignored; the reviewed change is the new pin).")
 if [[ "$(grep -E '^[A-Z0-9_]+_VERSION=' check.config | sort)" != "$pins_before" ]]; then
     if scripts/setup >/dev/null 2>&1; then notes+=("A pinned tool changed: scripts/setup ran (new binaries in .tools/).")
     else notes+=("WARNING: a pinned tool changed and scripts/setup failed: run scripts/setup."); fi

@@ -50,6 +50,34 @@ expect "none: scripts/check all with CI=1" 0 env CI=1 scripts/check all
 expect_out "none: stack-layer skips without code" "SKIP stack-layer" scripts/check stack-layer
 )
 
+echo "== vendored opengrep rules: a download, not committed (a fresh clone vendors them)"
+(
+cd none || exit 1
+expect "rules: the project has the vendored rule sets" 0 test -f .opengrep/rules/open/SOURCE
+expect "rules: .gitignore ignores .opengrep/rules/open/" 0 git check-ignore -q .opengrep/rules/open/SOURCE
+expect "rules: no file of the folder is tracked" 1 bash -c 'git ls-files .opengrep/rules/open | grep -q .'
+expect "rules: scripts/post-update is quiet while nothing is tracked" 0 bash -c '! scripts/post-update 2>&1 | grep -q "is tracked by git"'
+git add -f .opengrep/rules/open/SOURCE
+expect_out "rules: post-update names the removal of a tracked folder" "git rm -r --cached .opengrep/rules/open" scripts/post-update
+git rm -q --cached .opengrep/rules/open/SOURCE
+)
+rm -rf clone; git clone -q none clone
+(
+cd clone || exit 1
+# The tools come from PATH (the pinned ones of this repository): no download of the binaries here.
+printf '#!/usr/bin/env bash\nexit 0\n' > scripts/install-tools
+expect "clone: the rule sets are missing before setup" 1 test -e .opengrep/rules/open
+expect "clone: sast fails in CI without the rule sets" 1 env CI=1 scripts/check sast
+expect "clone: canary fails in CI without the rule sets" 1 env CI=1 scripts/check canary
+expect_out "clone: sast skips locally and says to run scripts/setup" "run scripts/setup" scripts/check sast
+expect "clone: scripts/setup vendors the rule sets and exits 0" 0 scripts/setup
+expect "clone: the rule sets exist after setup" 0 test -f .opengrep/rules/open/SOURCE
+expect "clone: sast passes after setup (CI mode)" 0 env CI=1 scripts/check sast
+expect "clone: canary passes after setup (CI mode)" 0 env CI=1 scripts/check canary
+expect "clone: post-update does not vendor the rule sets again" 0 bash -c '! scripts/post-update 2>&1 | grep -q "vendoring them"'
+)
+expect "rules: checks.yml vendors the rules before sast and canary" 0 grep -q "if: matrix.stage == 'sast' || matrix.stage == 'canary'" none/.github/workflows/checks.yml
+
 echo "== writing rule (Vale), AI attribution, lint-file hook"
 (
 cd none || exit 1
