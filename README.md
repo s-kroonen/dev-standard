@@ -75,10 +75,17 @@ uvx --from copier==9.7.1 copier copy --trust --defaults \
 
 1. `cd my-project && scripts/setup` (hooks, scanners, rule sets).
 2. Read `CONSTITUTION.md` and `AGENTS.md`; add project principles (VII+) with `/speckit-constitution` or by hand.
-3. Review, then make the first commit by hand: `chore: set up the repository from dev-standard`.
-4. Create the remote, push `dev`, create `main`, then `scripts/repo-settings apply` (GitHub: rulesets,
-   required checks `result` and `guardrails`, no bypass, labels `test-change`, `large-change`,
-   `guardrail-change`, `agent`). GitLab: protected branches and "Pipelines must succeed" by hand.
+3. Review, then make the first commit by hand: `chore: set up the repository from dev-standard`. The
+   very first commit of a new repository passes the branch check (no commit exists yet). A
+   repository that already has a commit, for example one created on GitHub with a README, makes
+   this commit once with `ALLOW_BRANCH=1 git commit -m "chore: set up the repository from dev-standard"`.
+4. A person creates the remote and pushes both branches: `git push -u origin dev && git push origin
+   dev:main`. Then the same person runs `scripts/repo-settings apply` (GitHub: rulesets without
+   bypass, required checks `result` and `guardrails`, labels `test-change`, `large-change`,
+   `guardrail-change`, `agent`). After it neither branch takes a direct push, so the order is
+   fixed: push first, apply second. The vendored opengrep rule sets are git-ignored, so the first
+   push to a public repository has nothing that trips the push protection (they come back with
+   `scripts/setup` on every clone). GitLab: protected branches and "Pipelines must succeed" by hand.
 5. Work through `TODO.md`: vision → assess and research → stack decision → stack layer (`docs/process/stack-layer.md`, skill `/stack-layer`) → build → review the research (item `<KEY>-6`).
 
 ## Questions

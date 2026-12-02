@@ -15,6 +15,12 @@ How work flows from idea to release. Rules: `CONSTITUTION.md` (why) and `AGENTS.
 | 7. Stack layer | the checklist [`stack-layer.md`](stack-layer.md): profile, boundaries, complexity, performance, UI, contracts, security tools, SAST rules, fuzzing, DAST, Docker, coverage; every variable in `project.config` decided | `copier update --trust --data stack=<name>`, then `/stack-layer` |
 | 8. First working build | review the research: ASRs, retrospective (remake), added concerns, stale notes | step 14 of the playbook |
 
+The first commit of a new repository passes the branch check. A repository that already has a
+commit (created on GitHub with a README, for example) makes the first commit of the project once with
+`ALLOW_BRANCH=1 git commit -m "chore: set up the repository from dev-standard"`. A person pushes
+`git push -u origin dev && git push origin dev:main`{% if platform != 'none' %} and only then runs `scripts/repo-settings{% if platform == 'gitlab' %} --gitlab{% endif %} apply` (rulesets without bypass): after
+it, neither branch takes a direct push{% endif %}.
+
 Research notes are dated, verified against the registries and re-checked
 (`docs/research/README.md`); `scripts/check research` enforces it.
 

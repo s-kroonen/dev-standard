@@ -41,6 +41,13 @@ each breaking change ships a Copier migration or an upgrade note.
   A slower suite ends with a message that a person sets `STOP_STAGES=fast` in `project.config`; the
   hook does not report it as a failing check. The default `STOP_STAGES` stay (issue 11).
 
+### Documentation
+
+- README, "After creating": a person pushes `dev` and `dev:main` first and runs
+  `scripts/repo-settings apply` second (issue 7). The first commit of a new repository passes the
+  branch check; a repository that already has a commit makes it once with `ALLOW_BRANCH=1`. This
+  works as designed (issue 6). The generated `docs/process/workflow.md` repeats both steps.
+
 ### Upgrade notes
 
 - A project that committed `.opengrep/rules/open/` removes it from git once:

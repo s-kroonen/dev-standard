@@ -78,6 +78,21 @@ expect "clone: post-update does not vendor the rule sets again" 0 bash -c '! scr
 )
 expect "rules: checks.yml vendors the rules before sast and canary" 0 grep -q "if: matrix.stage == 'sast' || matrix.stage == 'canary'" none/.github/workflows/checks.yml
 
+echo "== first commit of a new repository (issue 6) and the README order of the first push (issue 7)"
+gen first none
+(
+cd first || exit 1
+expect "first commit: a repository without a commit has no HEAD" 1 git rev-parse --verify -q HEAD
+expect "first commit: the very first commit passes the branch check" 0 scripts/check branch
+G commit -q --no-verify --allow-empty -m "chore: init"
+expect "first commit: the next commit on dev fails the branch check" 1 scripts/check branch
+expect "first commit: ALLOW_BRANCH=1 lets the first commit of a repository that has one pass" 0 env ALLOW_BRANCH=1 scripts/check branch
+expect "first commit: the generated workflow.md names ALLOW_BRANCH=1" 0 grep -q 'ALLOW_BRANCH=1' docs/process/workflow.md
+expect "first push: the generated workflow.md names the push before repo-settings" 0 grep -q 'git push -u origin dev && git push origin dev:main`.* only then runs `scripts/repo-settings apply`' docs/process/workflow.md
+)
+expect "first push: the README names the push order" 0 grep -q 'git push -u origin dev && git push' "$here/README.md"
+expect "first push: the README names ALLOW_BRANCH=1" 0 grep -q 'ALLOW_BRANCH=1 git commit' "$here/README.md"
+
 echo "== writing rule (Vale), AI attribution, lint-file hook"
 (
 cd none || exit 1
