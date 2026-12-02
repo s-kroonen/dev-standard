@@ -133,13 +133,36 @@ step() {
     if bash -c "$cmd"; then pass "$name"; else fail "$name"; fi
 }
 
+# Git Bash (MSYS) rewrites arguments that start with / into Windows paths: `-w /scan` reaches Docker
+# as `C:/Program Files/Git/scan`. The Docker call runs with that conversion off.
+on_git_bash() { case "$(uname -s)" in MINGW*|MSYS*) return 0 ;; esac; return 1; }
+docker_run() { ( if on_git_bash; then export MSYS_NO_PATHCONV=1 MSYS2_ARG_CONV_EXCL='*'; fi; docker run "$@" ); }
+# A host path in the form `docker run -v` takes: Windows form (C:\Users\...) under Git Bash.
+host_path() {
+    if on_git_bash; then cygpath -w "$1" 2>/dev/null || { cd "$1" && pwd -W; }
+    else printf '%s\n' "$1"; fi
+}
+
 # Run a security tool in directory $1: local binary, or its pinned image with $1 mounted read-only.
 tool_in() {
     local dir="$1" bin="$2" image="$3"; shift 3
     if command -v "$bin" >/dev/null 2>&1; then
         (cd "$dir" && "$bin" "$@")
     elif [[ -n "$image" ]] && docker info >/dev/null 2>&1; then
-        docker run --rm -v "$dir:/scan:${TOOL_MOUNT:-ro}" -w /scan "$image" "$@"
+        local mounts=() envs=() common
+        mounts=(-v "$(host_path "$dir"):/scan:${TOOL_MOUNT:-ro}")
+        # A worktree has a .git file that names a directory outside $dir: mount the git directory there.
+        if [[ -f "$dir/.git" ]]; then
+            if on_git_bash; then
+                echo "$dir is a git worktree: its git directory has a Windows path that a Linux container cannot mount. Install $bin natively (scripts/setup) or run from the main checkout." >&2
+                return 125
+            fi
+            common="$(cd "$dir" && cd "$(git rev-parse --git-common-dir)" && pwd)"
+            mounts+=(-v "$common:$common:ro")
+        fi
+        # The mount belongs to another user than the container's: git refuses it unless it is a safe directory.
+        [[ "$bin" == gitleaks ]] && envs=(-e GIT_CONFIG_COUNT=1 -e GIT_CONFIG_KEY_0=safe.directory -e GIT_CONFIG_VALUE_0=/scan)
+        docker_run --rm "${mounts[@]}" ${envs[@]+"${envs[@]}"} -w /scan "$image" "$@"
     else
         echo "$bin not found and no container runtime; run scripts/install-tools or start Docker." >&2
         return 127
@@ -711,7 +734,7 @@ image() {
     if command -v trivy >/dev/null 2>&1; then
         trivy image --quiet --exit-code 1 --ignore-unfixed --ignorefile .trivyignore.yaml --severity "$SECURITY_SEVERITY" "$ref"
     else
-        docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v "$ROOT:/repo:ro" -w /repo "$TRIVY_IMAGE" \
+        docker_run --rm -v /var/run/docker.sock:/var/run/docker.sock -v "$(host_path "$ROOT"):/repo:ro" -w /repo "$TRIVY_IMAGE" \
             image --quiet --exit-code 1 --ignore-unfixed --ignorefile .trivyignore.yaml --severity "$SECURITY_SEVERITY" "$ref"
     fi && pass "image" || fail "image"
 }

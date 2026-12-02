@@ -177,6 +177,52 @@ rm -rf .tools
 expect "linux: a failed download stays fatal" 1 env PATH="$winbin:$PATH" STUB_UNAME=Linux scripts/install-tools gitleaks
 )
 
+echo "== Docker fallback from Git Bash: stub uname, cygpath and docker (issue 28)"
+dockrec="$work/dockrec"; rm -rf "$dockrec"; mkdir -p "$dockrec"
+# A docker that records its arguments and the MSYS variables of its environment in $STUB_LOG.
+cat > "$dockrec/docker" <<'STUB'
+#!/usr/bin/env bash
+[[ "$1" == info ]] && exit 0
+{ printf 'ARG %s\n' "$@"; env | grep -E '^(MSYS_NO_PATHCONV|MSYS2_ARG_CONV_EXCL)=' | sed 's/^/ENV /'; } > "$STUB_LOG"
+exit 0
+STUB
+printf '#!/usr/bin/env bash\n[[ "$1" == -w ]] || exit 1\nprintf "C:\\\\win%%s\\n" "${2//\\//\\\\}"\n' > "$dockrec/cygpath"
+chmod +x "$dockrec"/*
+(
+cd none || exit 1
+bash_path="$dockrec:/usr/bin:/bin"
+log="$work/docker.log"
+# Git Bash: the path conversion is off, the host path is in Windows form, git trusts the mount.
+rm -f "$log"; env STUB_LOG="$log" STUB_UNAME=MINGW64_NT-10.0-26100 PATH="$work/winstub:$bash_path" scripts/check secrets >/dev/null 2>&1
+expect "docker: Git Bash: the secrets stage calls docker run" 0 test -s "$log"
+expect "docker: Git Bash: -w /scan reaches Docker unchanged" 0 bash -c 'grep -A1 -x -- "ARG -w" "$0" | grep -qx "ARG /scan"' "$log"
+expect "docker: Git Bash: MSYS_NO_PATHCONV=1 is set for the call" 0 grep -qx "ENV MSYS_NO_PATHCONV=1" "$log"
+expect "docker: Git Bash: MSYS2_ARG_CONV_EXCL=* is set for the call" 0 grep -qxF "ENV MSYS2_ARG_CONV_EXCL=*" "$log"
+expect "docker: Git Bash: the volume uses the Windows path" 0 grep -qE '^ARG C:\\win\\.*:/scan:ro$' "$log"
+expect "docker: Git Bash: safe.directory is set through the environment" 0 bash -c 'grep -qx "ARG GIT_CONFIG_VALUE_0=/scan" "$0" && grep -qx "ARG GIT_CONFIG_KEY_0=safe.directory" "$0" && grep -qx "ARG GIT_CONFIG_COUNT=1" "$0"' "$log"
+# Linux: the call stays as before (no conversion variables, the host path as it is).
+rm -f "$log"; env STUB_LOG="$log" PATH="$bash_path" scripts/check secrets >/dev/null 2>&1
+expect "docker: Linux: no MSYS variables" 1 grep -q "ENV MSYS" "$log"
+expect "docker: Linux: the volume is the plain host path" 0 grep -qxF "ARG $PWD:/scan:ro" "$log"
+expect "docker: Linux: -w /scan" 0 bash -c 'grep -A1 -x -- "ARG -w" "$0" | grep -qx "ARG /scan"' "$log"
+expect "docker: Linux: gitleaks gets safe.directory" 0 grep -qx "ARG GIT_CONFIG_VALUE_0=/scan" "$log"
+# A tool that does not read git gets no git configuration.
+rm -f "$log"; env STUB_LOG="$log" PATH="$bash_path" scripts/check config >/dev/null 2>&1
+expect "docker: trivy gets no git configuration" 1 grep -q "ARG GIT_CONFIG" "$log"
+)
+# A worktree: its .git file names a directory outside the mount.
+rm -rf "$work/wtmain" "$work/wt"; git clone -q "$work/none" "$work/wtmain"; G -C "$work/wtmain" worktree add -q "$work/wt" -b wtbranch
+(
+cd "$work/wt" || exit 1
+log="$work/docker-wt.log"; common="$(cd "$work/wtmain" && cd "$(git rev-parse --git-common-dir)" && pwd)"
+expect "docker: the worktree has a .git file" 0 test -f .git
+rm -f "$log"; env STUB_LOG="$log" PATH="$dockrec:/usr/bin:/bin" scripts/check secrets >/dev/null 2>&1
+expect "docker: Linux worktree: the git directory is mounted where the .git file names it" 0 grep -qxF "ARG $common:$common:ro" "$log"
+expect_out "docker: Git Bash worktree: the stage says the worktree needs the native tool" "git worktree.*Install gitleaks natively" env STUB_LOG="$log" STUB_UNAME=MINGW64_NT-10.0-26100 PATH="$work/winstub:$dockrec:/usr/bin:/bin" scripts/check secrets
+expect "docker: Git Bash worktree: the stage fails" 1 env STUB_LOG="$log" STUB_UNAME=MINGW64_NT-10.0-26100 PATH="$work/winstub:$dockrec:/usr/bin:/bin" scripts/check secrets
+)
+rm -rf "$work/wt" "$work/wtmain"
+
 echo "== first commit of a new repository (issue 6) and the README order of the first push (issue 7)"
 gen first none
 (
