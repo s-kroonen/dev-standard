@@ -410,6 +410,29 @@ printf '"""Unused."""\n' > src/t/unused.py
 expect "lint-file hook: a clean python file exits 0" 0 lintin
 rm -f src/t/unused.py
 
+echo "-- hooks: the stack's tools run on the stack's files only (issue 25)"
+printf 'FROM python:3.13\nRUN echo hi\n' > Dockerfile; printf 'name: x\non: push\n' > ci.yml
+hookf() { echo "{\"tool_input\":{\"file_path\":\"$PWD/$1\"}}" | CLAUDE_PROJECT_DIR=$PWD bash .claude/hooks/format-file.sh 2>&1; }
+for f in Dockerfile ci.yml; do
+    expect_out "file glob: a $f gets no ruff run (silent)" "^$" hookf "$f"
+    expect "file glob: a $f gets no ruff run (exit 0)" 0 bash -c "echo '{\"tool_input\":{\"file_path\":\"$PWD/$f\"}}' | CLAUDE_PROJECT_DIR=$PWD bash .claude/hooks/format-file.sh"
+done
+cp project.config "$work/project.config.bak"
+printf 'FORMAT_FILE_GLOB=""\nLINT_FILE_GLOB=""\n' >> project.config
+expect_out "file glob: empty globs run ruff on a Dockerfile (the old behaviour)" "ruff" hookf Dockerfile
+expect "file glob: ... and the lint hook then exits 2" 2 bash -c "echo '{\"tool_input\":{\"file_path\":\"$PWD/Dockerfile\"}}' | CLAUDE_PROJECT_DIR=$PWD bash .claude/hooks/lint-file.sh"
+cp "$work/project.config.bak" project.config
+printf 'FORMAT_FILE_GLOB="*.py *.pyi Dockerfile"\n' >> project.config
+expect_out "file glob: a project widens the glob in project.config" "ruff" hookf Dockerfile
+cp "$work/project.config.bak" project.config
+printf 'import os\n' > src/t/unused.py
+expect "file glob: a .py file still gets the lint run (exit 2)" 2 lintin
+expect_out "file glob: ... and a .pyi file too" "unused.pyi" bash -c 'cp src/t/unused.py src/t/unused.pyi; echo "{\"tool_input\":{\"file_path\":\"$PWD/src/t/unused.pyi\"}}" | CLAUDE_PROJECT_DIR=$PWD bash .claude/hooks/lint-file.sh 2>&1'
+rm -f src/t/unused.py src/t/unused.pyi Dockerfile ci.yml
+printf '# Title\n\nYou run it.\n' > docs/w.md
+expect "file glob: the writing rule still runs on Markdown (exit 2)" 2 bash -c "echo '{\"tool_input\":{\"file_path\":\"$PWD/docs/w.md\"}}' | CLAUDE_PROJECT_DIR=$PWD bash .claude/hooks/lint-file.sh"
+rm -f docs/w.md
+
 echo "-- test count keeps the project's pytest options (issue 14)"
 # listed <var>: how many lines the profile's list command prints (the number scripts/check counts)
 listed() { bash -c 'source ./check.config; [[ -f project.config ]] && source ./project.config; bash -c "${!1}" 2>/dev/null | grep -c . || true' _ "$1"; }
@@ -426,7 +449,7 @@ expect_out "pytest count: zero tests stay zero with addopts -q" "^0$" listed TES
 expect "pytest count: zero tests still fail test-count with addopts -q" 1 scripts/check test
 setopts "-q"
 expect_out "pytest count: scripts/check test counts the tests with addopts -q" "PASS test-count \(2 tests\)" scripts/check test
-git checkout -q check.config src pyproject.toml
+git checkout -q check.config src pyproject.toml project.config
 )
 
 

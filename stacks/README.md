@@ -25,7 +25,8 @@ C# ASP.NET 2/7 → 7/7.
 ## What a profile defines (and what the playbook adds)
 
 A profile sets, in `check.config`: `INSTALL_CMD`, `FORMAT_CMD`, `FORMAT_FILE_CMD` (after each agent
-edit, `{file}`), `LINT_CMD`, `TYPECHECK_CMD`, `TEST_CMD`, `TEST_LIST_CMD`, `SKIP_MARKERS`,
+edit, `{file}`) with `FORMAT_FILE_GLOB` (the file names it runs on), `LINT_FILE_CMD` with
+`LINT_FILE_GLOB`, `LINT_CMD`, `TYPECHECK_CMD`, `TEST_CMD`, `TEST_LIST_CMD`, `SKIP_MARKERS`,
 `ASSERT_PATTERN`, `BUILD_CMD`, `COVERAGE_CMD`/`COVERAGE_FILE`, the safety-test commands, and the
 opengrep rule sets; the template adds the CI toolchain (`.github/actions/setup`), the custom SAST rules
 (`.opengrep/rules/custom/`), the security canary and the quality canary.

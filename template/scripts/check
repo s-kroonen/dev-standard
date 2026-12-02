@@ -89,6 +89,8 @@ MARKDOWNLINT_VERSION="0.24.0"
 STOP_STAGES="fast test build"   # read by .claude/hooks/run-checks.sh
 FORMAT_FILE_CMD=""              # read by .claude/hooks/format-file.sh; {file} = the edited file
 LINT_FILE_CMD=""                # read by .claude/hooks/lint-file.sh (run after the format step); {file} = the edited file
+FORMAT_FILE_GLOB=""             # file names (patterns, space separated) the two hooks run on; empty = every file
+LINT_FILE_GLOB=""
 VALE_EXCLUDE=""                 # ERE of paths Vale skips (content in another language, vendored text)
 VALE_SKIP='^(\.git|\.specify|\.opengrep|\.tools|node_modules|spikes|specs)/|(^|/)node_modules/|^tests/[a-z-]*-canary/|^docs/handover/|^\.claude/skills/speckit-'
 VALE_CODE_EXTS="py|pyi|js|jsx|mjs|cjs|ts|tsx|rs|go|cs|java|kt|kts|swift|c|cc|cpp|h|hpp|rb|php|scala"   # languages whose comments Vale reads

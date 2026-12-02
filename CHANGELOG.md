@@ -22,6 +22,11 @@ each breaking change ships a Copier migration or an upgrade note.
   list commands (`TEST_LIST_CMD`, `SAFETY_TEST_LIST_CMD`) keep the project's options and read
   both `path::test` lines and `path: N` lines. `test-count` reported 0 tests with `addopts = "-ra -q"`
   (issue 14).
+- The format and lint hooks run the stack's tools on the stack's files only: `FORMAT_FILE_GLOB` and
+  `LINT_FILE_GLOB` per profile (Python `*.py *.pyi`, Node `*.ts *.tsx *.js *.jsx *.mjs *.cjs`, Rust
+  `*.rs`, .NET `*.cs`, Flutter `*.dart`). A `Dockerfile` or a YAML file in a Python project skips
+  ruff. A project widens the glob in `project.config`; the writing rule keeps
+  running on Markdown and on source comments (issue 25).
 
 ### Upgrade notes
 
