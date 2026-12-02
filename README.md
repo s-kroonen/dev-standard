@@ -46,7 +46,7 @@ spec-driven process, with a layer of its own for what Spec Kit does not do: enfo
 ## Requirements
 
 - [uv](https://docs.astral.sh/uv/) (runs Copier and Spec Kit with `uvx`, nothing to install globally)
-- Git, Bash; [lefthook](https://lefthook.dev) for the git hooks
+- Git, Bash (on Windows: Git for Windows, scripts run in Git Bash); [lefthook](https://lefthook.dev) for the git hooks. `scripts/setup` installs the pinned scanners and lefthook on Linux and on Windows in Git Bash; macOS uses Homebrew or Docker. Which tool runs where: [`docs/process/tools.md`](template/docs/process/tools.md)
 - Network on first run: Spec Kit and the opengrep rule sets are downloaded; `scripts/check docs` needs Node (markdownlint-cli2 via npx) and Vale (`scripts/install-tools vale`, pinned and checksum-verified); `scripts/verify-package` needs curl and jq
 
 ## Create a project

@@ -42,7 +42,8 @@ a diff to review.
    project the tools of the profile (`ruff`, `mypy`, `pytest`, `pytest-cov`) belong in
    `[dependency-groups]` (or in an extra that a group pulls in): `uv run` does not install optional
    extras, so tools only in `[project.optional-dependencies]` are missing at the first check.
-   Then run `scripts/setup` and `scripts/check all`. Fix what the checks find in project code; decide
+   Then run `scripts/setup` and `scripts/check all`. On Windows run them in Git Bash: `scripts/setup` installs
+   the pinned Windows builds of the scanners; [`docs/process/tools.md`](../template/docs/process/tools.md) lists what each platform needs. Fix what the checks find in project code; decide
    the stack layer with `/stack-layer`. Commit `.copier-answers.yml`.
    An existing suite that takes longer than the Stop hook allows (`STOP_TIMEOUT`, 540 s) needs
    `STOP_STAGES="fast"` in `project.config`: the hook then skips `test` and `build`, and CI runs them.

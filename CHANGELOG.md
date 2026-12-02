@@ -40,6 +40,27 @@ each breaking change ships a Copier migration or an upgrade note.
 - The Stop hook runs its stages under `STOP_TIMEOUT` (default 540 s, below the 600 s hook limit).
   A slower suite ends with a message that a person sets `STOP_STAGES=fast` in `project.config`; the
   hook does not report it as a failing check. The default `STOP_STAGES` stay (issue 11).
+- `scripts/check` tells a finding from a scanner that could not run. Exit 1 is a finding. Docker
+  exit 125 and 126 and any other code read `FAIL <stage>: <tool> could not run (exit <n>), not a
+  finding`, with the last output lines and a hint; the stage still fails, and the Stop hook shows
+  the same text. The malicious-package gate uses the same wording (issue 28).
+- The Docker fallback runs from Git Bash. `docker run` gets `MSYS_NO_PATHCONV=1` and
+  `MSYS2_ARG_CONV_EXCL=*` (`-w /scan` stays `-w /scan` instead of `C:/Program Files/Git/scan`), the project
+  path in Windows form for `-v`, and `safe.directory` for gitleaks. A git worktree mounts its git
+  directory where the `.git` file names it; in Git Bash the stage says that a worktree needs the
+  native tool (issue 28).
+- `scripts/check` adds `.tools/bin` to `PATH` with the project path in the form `pwd` prints, so a
+  `C:/...` path from git does not split `PATH` in Git Bash (issue 28).
+
+### Added
+
+- Native tools on Windows: in Git Bash, `scripts/install-tools` installs the pinned Windows builds
+  of gitleaks, trivy, osv-scanner, opengrep, lefthook and vale into `.tools/bin`, checksum-verified
+  (`*_SHA256_WINDOWS` in `check.config`). A tool that fails to download or verify is reported and
+  skipped. `scripts/setup` installs the git hooks with the Windows lefthook and prints which
+  scanners run natively and which through Docker (issue 28).
+- `docs/process/tools.md`: which tool runs where, how `scripts/setup` decides, the requirements per
+  platform and the meaning of each "could not run" message (issue 28).
 
 ### Documentation
 
@@ -56,6 +77,10 @@ each breaking change ships a Copier migration or an upgrade note.
 - A project that committed `.opengrep/rules/open/` removes it from git once:
   `git rm -r --cached .opengrep/rules/open`, then commit. The update adds the folder to
   `.gitignore`; `scripts/post-update` reports a tracked folder.
+- `check.config` gains `*_SHA256_WINDOWS` pins and the project gains `docs/process/tools.md`; both
+  are standard files, so an update needs no edit. On Windows, run `bash scripts/setup` in Git Bash
+  once to install the Windows builds. A scanner that exits with a code other than 0 and 1
+  reads "could not run, not a finding"; the stage fails as before.
 
 ## v0.3.0
 

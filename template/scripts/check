@@ -52,6 +52,7 @@ set -uo pipefail
 
 ROOT="$(git rev-parse --show-toplevel 2>/dev/null || pwd)"
 cd "$ROOT" || exit 1
+ROOT="$PWD"   # Git Bash: git prints C:/Users/..., whose colon would split PATH below; pwd prints /c/Users/...
 export PATH="$ROOT/.tools/bin:$PATH"
 
 # Defaults; check.config and then project.config override them.
