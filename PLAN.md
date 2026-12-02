@@ -77,7 +77,33 @@ In `tool_in` (and `image` and any other `docker run` in `scripts/check`):
 3. `CHANGELOG.md` v0.3.1 (unreleased): Fixed and Added entries; Upgrade notes if a pin or a file
    appears.
 
-## E. Finish
+## E. Copier tasks and migrations on Windows
+
+Found in the real Windows run: `copier copy` from Git Bash stops at the task
+`scripts/sync-constitution` with `'scripts' is not recognized as an internal or external command`,
+and Copier deletes the new project. Copier runs a task or migration given as a string through
+`cmd.exe` on Windows. `cmd.exe` runs no script without an extension, leaves `$(date +%F)` as text
+(the `__TODAY__` task writes `$(date +%F)` into the files), and reads `|`, `||`, `;` and
+`2>/dev/null` itself, also inside `bash -c '...'`.
+
+1. Every task and migration is a plain call without shell syntax: `bash "<script>" <args>` or a
+   command with arguments only. The shell steps move into scripts of `migrations/` (not rendered
+   into projects): `after-copy.sh` (`git init`, `__TODAY__`) and `after-update.sh` (executable bits,
+   `scripts/post-update`). `scripts/sync-constitution` and `scripts/update-rules` run as
+   `bash scripts/<name>`.
+2. `cmd.exe` takes the first `bash` on `PATH`. From Git Bash that is the bash of Git for Windows;
+   from PowerShell it is often `C:\Windows\System32\bash.exe` (WSL). The scripts get
+   `{{ _copier_conf.os }}` and stop with a message that names Git Bash when the OS is Windows and
+   `uname -s` is not `MINGW*` or `MSYS*`.
+3. The scripts read no path from `$0`: Copier renders the template path on Windows with
+   backslashes, so `dirname "$0"` does not work.
+4. Tests: every `command:` of `_tasks` and `_migrations` in `copier.yml` is free of `cmd.exe`
+   syntax (`|`, `&`, `;`, `<`, `>`, `$(`, backtick) and does not start with `scripts/`; a copy
+   with a bad task fails that check. `after-copy.sh` with OS `windows` fails under a Linux
+   `uname` and passes under a stub `MINGW64_NT` `uname`; on Linux it runs `git init` and
+   replaces `__TODAY__`. The real run: `copier copy` from Git Bash on Windows.
+
+## F. Finish
 
 - `scripts/lint`, `scripts/check docs`, `tests/template-tests.sh`, `tests/update-tests.sh` with
   `CI=true GITHUB_HEAD_REF=ccr-x GITHUB_BASE_REF=main` exported; zizmor and actionlint on the

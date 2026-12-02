@@ -39,6 +39,8 @@ CI.
 - **Windows:** Git for Windows. Run the scripts in Git Bash (`bash scripts/setup`); Claude Code on
   Windows runs hooks in Git Bash. Docker Desktop with the Linux engine is optional and gives
   gitleaks, trivy and osv-scanner a fallback. There are no PowerShell versions of the scripts.
+  Run `copier copy` and `copier update` from Git Bash too: their tasks call `bash`, and from
+  PowerShell that name often finds the WSL bash; the tasks then stop with a message.
 - **macOS:** Homebrew for the tools (`brew install gitleaks trivy osv-scanner opengrep lefthook
   vale`), or Docker for gitleaks, trivy and osv-scanner. opengrep, vale and lefthook have no image.
 

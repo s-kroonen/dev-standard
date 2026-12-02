@@ -223,6 +223,51 @@ expect "docker: Git Bash worktree: the stage fails" 1 env STUB_LOG="$log" STUB_U
 )
 rm -rf "$work/wt" "$work/wtmain"
 
+echo "== Copier tasks and migrations on Windows: no cmd.exe syntax, the OS check of the scripts (issue 28)"
+# On Windows, Copier runs a task string through cmd.exe: shell syntax and a bare script path fail.
+taskcheck="$work/taskcheck.py"
+cat > "$taskcheck" <<'PY'
+import re, sys, yaml
+conf = yaml.safe_load(open(sys.argv[1], encoding="utf-8"))
+bad = []
+for kind in ("_tasks", "_migrations"):
+    for t in conf.get(kind, []):
+        cmd = t["command"] if isinstance(t, dict) else t
+        if isinstance(cmd, list):
+            continue
+        text = re.sub(r"\{\{.*?\}\}", "", cmd)
+        if re.search(r"[|&;<>`]|\$\(", text) or "/" in cmd.split()[0]:
+            bad.append(kind + ": " + cmd)
+for b in bad:
+    print("cmd.exe cannot run " + b)
+sys.exit(1 if bad else 0)
+PY
+pyy() { uvx --from pyyaml==6.0.4 python -I "$@"; }
+expect "copier: tasks and migrations hold no cmd.exe syntax" 0 pyy "$taskcheck" "$here/copier.yml"
+sed 's|^  - command: bash scripts/update-rules$|  - command: scripts/update-rules|' "$here/copier.yml" > "$work/copier-path.yml"
+expect "copier: a task that is a bare script path fails the check" 1 pyy "$taskcheck" "$work/copier-path.yml"
+sed 's|^_tasks:$|&\n  - command: grep -rl x . \| xargs -r true|' "$here/copier.yml" > "$work/copier-pipe.yml"
+expect "copier: a task with a pipe fails the check" 1 pyy "$taskcheck" "$work/copier-pipe.yml"
+expect "copier: a new project has no __TODAY__ left" 1 grep -rq --exclude-dir=.git __TODAY__ none
+tc="$work/taskcopy"; rm -rf "$tc"; mkdir -p "$tc/scripts"
+printf 'date: __TODAY__\n' > "$tc/a.md"
+printf '#!/usr/bin/env bash\ntouch post-update.ran\n' > "$tc/scripts/post-update"
+(
+cd "$tc" || exit 1
+expect "after-copy: Windows with a bash that is not Git Bash (WSL) stops" 1 env STUB_UNAME=Linux PATH="$work/winstub:$PATH" bash "$here/migrations/after-copy.sh" windows
+expect_out "after-copy: the stop names Git Bash" "Run Copier from Git Bash" env STUB_UNAME=Linux PATH="$work/winstub:$PATH" bash "$here/migrations/after-copy.sh" windows
+expect "after-copy: the stop leaves the directory without a repository" 1 test -d .git
+expect "after-copy: Windows under Git Bash runs" 0 env STUB_UNAME=MINGW64_NT-10.0-26100 PATH="$work/winstub:$PATH" bash "$here/migrations/after-copy.sh" windows
+expect "after-copy: the repository is on branch dev" 0 bash -c '[[ "$(git symbolic-ref --short HEAD)" == dev ]]'
+expect "after-copy: __TODAY__ becomes the date" 0 grep -qxE 'date: [0-9]{4}-[0-9]{2}-[0-9]{2}' a.md
+expect "after-copy: Linux runs" 0 bash "$here/migrations/after-copy.sh" linux
+expect "after-update: Windows with a bash that is not Git Bash (WSL) stops" 1 env STUB_UNAME=Linux PATH="$work/winstub:$PATH" bash "$here/migrations/after-update.sh" windows
+expect "after-update: the stop runs no post-update" 1 test -e post-update.ran
+expect "after-update: Windows under Git Bash runs post-update" 0 bash -c 'env STUB_UNAME=MINGW64_NT-10.0-26100 PATH="$0:$PATH" bash "$1" windows && test -e post-update.ran' "$work/winstub" "$here/migrations/after-update.sh"
+expect "after-update: the scripts are executable" 0 test -x scripts/post-update
+)
+rm -rf "$tc"
+
 echo "== first commit of a new repository (issue 6) and the README order of the first push (issue 7)"
 gen first none
 (

@@ -145,21 +145,22 @@ _skip_if_exists:
 # Tasks run on copy and on update, but on update before the merge of local edits (and once more in a
 # temporary copy that is not a git repository): nothing that reads shared files belongs here.
 # Post-update steps are migrations (below).
+# On Windows, Copier runs a task or migration string through cmd.exe: a command holds no shell
+# syntax (no `|`, `&`, `;`, `<`, `>`, `$(`) and calls a script with `bash` (a script path alone does
+# not run under cmd.exe). Shell steps live in migrations/ (tests/template-tests.sh checks this).
 _tasks:
-  - command: "[ -d .git ] || git init -q -b dev"
+  - command: bash "{{ _copier_conf.src_path }}/migrations/after-copy.sh" "{{ _copier_conf.os }}"
     when: "{{ _copier_operation == 'copy' }}"
   - command: chmod +x scripts/check scripts/setup scripts/install-tools scripts/update-rules scripts/sync-constitution scripts/next-version scripts/verify-package scripts/repo-settings scripts/update-standard scripts/post-update .claude/hooks/protect-paths.sh .claude/hooks/git-policy.sh .claude/hooks/run-checks.sh .claude/hooks/format-file.sh
-  - command: grep -rl __TODAY__ . --exclude-dir=.git | xargs -r sed -i "s/__TODAY__/$(date +%F)/g"
-    when: "{{ _copier_operation == 'copy' }}"
   - command: >-
       uvx --from specify-cli=={{ speckit_version }} specify init --here --force --integration claude
       --script sh --non-interactive --ignore-agent-tools --extension assess --extension bug
     when: "{{ use_speckit and _copier_operation == 'copy' }}"
   - command: uvx --from specify-cli=={{ speckit_version }} specify preset add --dev "{{ _copier_conf.src_path }}/speckit-preset"
     when: "{{ use_speckit and _copier_operation == 'copy' }}"
-  - command: scripts/sync-constitution
+  - command: bash scripts/sync-constitution
     when: "{{ use_speckit and _copier_operation == 'copy' }}"
-  - command: scripts/update-rules
+  - command: bash scripts/update-rules
     when: "{{ _copier_operation == 'copy' }}"
 
 # Migrations run in the project directory with the new template's checkout as {{ _copier_conf.src_path }}.
@@ -170,5 +171,5 @@ _migrations:
     command: bash "{{ _copier_conf.src_path }}/migrations/v0.3.0-project-config.sh" "{{ _copier_conf.src_path }}"
     when: "{{ _stage == 'after' }}"
   # Every update, after the merge: constitution copy, executable bits, vendored rule sets.
-  - command: chmod +x scripts/* .claude/hooks/*.sh 2>/dev/null; [ -f scripts/post-update ] && bash scripts/post-update
+  - command: bash "{{ _copier_conf.src_path }}/migrations/after-update.sh" "{{ _copier_conf.os }}"
     when: "{{ _stage == 'after' }}"

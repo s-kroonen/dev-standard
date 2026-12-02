@@ -51,6 +51,12 @@ each breaking change ships a Copier migration or an upgrade note.
   native tool (issue 28).
 - `scripts/check` adds `.tools/bin` to `PATH` with the project path in the form `pwd` prints, so a
   `C:/...` path from git does not split `PATH` in Git Bash (issue 28).
+- `copier copy` and `copier update` run on Windows. Copier runs task and migration strings through
+  `cmd.exe`, which stopped the copy at `scripts/sync-constitution` and wrote `$(date +%F)` for
+  `__TODAY__`. Each task and migration calls `bash` with a script and arguments; the shell steps
+  live in `migrations/after-copy.sh` and `migrations/after-update.sh`. On Windows, both stop with
+  a message when `bash` is not the bash of Git for Windows (WSL), so run Copier from Git Bash
+  (issue 28).
 
 ### Added
 
