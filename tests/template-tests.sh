@@ -18,6 +18,8 @@ export PATH="$here/.tools/bin:$PATH"   # pinned tools from scripts/setup (same a
 work="${1:-$(mktemp -d)}"; mkdir -p "$work"; cd "$work" || exit 1
 work="$PWD"
 res="$work/results.txt"; : > "$res"
+# A docker that is not running: with it first on PATH, a missing scanner has no container fallback.
+nodocker="$work/nodocker"; mkdir -p "$nodocker"; printf '#!/usr/bin/env bash\nexit 1\n' > "$nodocker/docker"; chmod +x "$nodocker/docker"
 strip() { sed 's/\x1b\[[0-9;]*m//g'; }
 G() { git -c user.name=t -c user.email=t@t "$@"; }
 # expect <name> <want exit> <command...>  (output of the command is shown only on a mismatch)
@@ -72,6 +74,8 @@ expect "clone: canary fails in CI without the rule sets" 1 env CI=1 scripts/chec
 expect_out "clone: sast skips locally and says to run scripts/setup" "run scripts/setup" scripts/check sast
 expect "clone: scripts/setup vendors the rule sets and exits 0" 0 scripts/setup
 expect "clone: the rule sets exist after setup" 0 test -f .opengrep/rules/open/SOURCE
+expect_out "clone: setup reports the scanners that run natively" "gitleaks +runs natively" scripts/setup
+expect_out "clone: setup reports a scanner with neither binary nor Docker" "gitleaks +NOT available: no binary and no running Docker" env PATH="$work/nodocker:/usr/bin:/bin" scripts/setup
 expect "clone: sast passes after setup (CI mode)" 0 env CI=1 scripts/check sast
 expect "clone: canary passes after setup (CI mode)" 0 env CI=1 scripts/check canary
 expect "clone: post-update does not vendor the rule sets again" 0 bash -c '! scripts/post-update 2>&1 | grep -q "vendoring them"'
@@ -86,7 +90,6 @@ printf '#!/usr/bin/env bash\n[[ "$1" == info ]] && exit 0\necho "stub docker: th
 chmod +x "$rcstub"/*
 # The scanners are not on this PATH, so every tool call goes through the stub docker.
 dockerpath="$work/dockeronly"; mkdir -p "$dockerpath"; cp "$rcstub/docker" "$dockerpath/docker"
-nodocker="$work/nodocker"; mkdir -p "$nodocker"; printf '#!/usr/bin/env bash\nexit 1\n' > "$nodocker/docker"; chmod +x "$nodocker/docker"
 (
 cd none || exit 1
 for stage in secrets fast deps licenses sast config; do
@@ -110,6 +113,68 @@ expect_out "tools: the Stop hook passes the could-not-run message through" "gitl
 expect_out "tools: malicious-package gate: exit 2 in CI reads as could not run" "osv-scanner could not run \(exit 2\), not a finding" env CI=1 STUB_RC=2 PATH="$rcstub:$PATH" scripts/check deps
 expect_out "tools: a missing tool without Docker still skips locally" "SKIP secrets \(full history\) \(tool not installed\)" env PATH="$nodocker:/usr/bin:/bin" scripts/check secrets
 expect "tools: a missing tool without Docker fails in CI" 1 env CI=1 PATH="$nodocker:/usr/bin:/bin" scripts/check secrets
+)
+
+echo "== native tools on Windows (Git Bash): stub uname and curl, fake release files (issue 28)"
+winfix="$work/winfix"; winbin="$work/winstub"; rm -rf "$winfix" "$winbin"; mkdir -p "$winfix" "$winbin"
+(
+cd none || exit 1
+# shellcheck source=/dev/null
+source ./check.config
+python3 - "$winfix" "$GITLEAKS_VERSION" "$TRIVY_VERSION" "$VALE_VERSION" <<'PY'
+import sys, zipfile, os
+d, gl, tr, va = sys.argv[1:]
+def z(name, members):
+    with zipfile.ZipFile(os.path.join(d, name), "w") as f:
+        for m in members: f.writestr(m, "#!/usr/bin/env bash\necho fake " + m + "\n")
+z(f"gitleaks_{gl}_windows_x64.zip", ["gitleaks.exe", "README.md"])
+z(f"trivy_{tr}_windows-64bit.zip", ["trivy.exe", "contrib/html.tpl"])
+z(f"vale_{va}_Windows_64-bit.zip", ["vale.exe"])
+z("opengrep_windows_x86.zip", ["opengrep.exe", "libgmp-10.dll"])
+PY
+printf '#!/usr/bin/env bash\necho fake osv\n' > "$winfix/osv-scanner_windows_amd64.exe"
+printf '#!/usr/bin/env bash\necho fake lefthook\n' | gzip -c > "$winfix/lefthook_${LEFTHOOK_VERSION}_Windows_x86_64.gz"
+)
+# A stub uname (Git Bash on Windows) and a stub curl that serves the fake files; STUB_BAD names one file that fails.
+cat > "$winbin/uname" <<'STUB'
+#!/usr/bin/env bash
+case "$1" in -s) echo "${STUB_UNAME:-MINGW64_NT-10.0-26100}" ;; -m) echo x86_64 ;; *) echo "${STUB_UNAME:-MINGW64_NT-10.0-26100}" ;; esac
+STUB
+cat > "$winbin/curl" <<'STUB'
+#!/usr/bin/env bash
+out=""; url=""
+while [[ $# -gt 0 ]]; do case "$1" in -o) out="$2"; shift 2 ;; -*) shift ;; *) url="$1"; shift ;; esac; done
+f="${url##*/}"
+[[ -n "${STUB_BAD:-}" && "$f" == *"$STUB_BAD"* ]] && { echo "curl: (22) 404" >&2; exit 22; }
+cp "$STUB_FIXTURES/$f" "$out"
+STUB
+chmod +x "$winbin"/*
+rm -rf winproj; cp -r none winproj
+(
+cd winproj || exit 1
+# The checksums of the fake files replace the real ones (a later assignment wins).
+{ for pair in GITLEAKS:gitleaks_*_windows_x64.zip TRIVY:trivy_*_windows-64bit.zip VALE:vale_*_Windows_64-bit.zip OPENGREP:opengrep_windows_x86.zip OSV:osv-scanner_windows_amd64.exe LEFTHOOK:lefthook_*_Windows_x86_64.gz; do
+      printf '%s_SHA256_WINDOWS="%s"\n' "${pair%%:*}" "$(sha256sum "$winfix"/${pair#*:} | cut -d' ' -f1)"; done; } >> check.config
+export STUB_FIXTURES="$winfix"
+expect "windows: scripts/install-tools succeeds under Git Bash" 0 env PATH="$winbin:$PATH" scripts/install-tools
+for f in gitleaks.exe trivy.exe osv-scanner.exe opengrep.exe libgmp-10.dll lefthook.exe vale.exe; do
+    expect "windows: .tools/bin/$f is installed" 0 test -f ".tools/bin/$f"
+done
+expect "windows: the archive's extra files are not installed" 1 test -e .tools/bin/README.md
+rm -rf .tools
+expect "macOS: scripts/install-tools is rejected with a pointer to Homebrew and Docker" 1 env STUB_UNAME=Darwin PATH="$winbin:$PATH" scripts/install-tools
+expect_out "windows: a failed download is not fatal and is reported" "Not installed natively: vale" env STUB_BAD=vale PATH="$winbin:$PATH" scripts/install-tools
+expect "windows: a failed download leaves the other tools installed" 0 test -f .tools/bin/gitleaks.exe
+expect "windows: the failed tool is absent" 1 test -e .tools/bin/vale.exe
+rm -rf .tools
+# A checksum mismatch is a failed download: nothing unverified is installed.
+sed -i 's/^GITLEAKS_SHA256_WINDOWS=.*/GITLEAKS_SHA256_WINDOWS="0000000000000000000000000000000000000000000000000000000000000000"/' check.config
+expect_out "windows: a checksum mismatch is reported" "Checksum mismatch for .*gitleaks" env PATH="$winbin:$PATH" scripts/install-tools
+expect "windows: a checksum mismatch installs nothing unverified" 1 test -e .tools/bin/gitleaks.exe
+expect "windows: a failed install does not fail scripts/install-tools" 0 env PATH="$winbin:$PATH" scripts/install-tools gitleaks
+rm -rf .tools
+# On Linux the same failure stays fatal.
+expect "linux: a failed download stays fatal" 1 env PATH="$winbin:$PATH" STUB_UNAME=Linux scripts/install-tools gitleaks
 )
 
 echo "== first commit of a new repository (issue 6) and the README order of the first push (issue 7)"
