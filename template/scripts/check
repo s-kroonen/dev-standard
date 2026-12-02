@@ -147,14 +147,36 @@ tool_in() {
 }
 tool() { tool_in "$ROOT" "$@"; }
 
+# Runs a scanner stage. Exit 0 passes, 1 is a finding. 127 (not installed) skips locally. Any other
+# code (Docker's 125 and 126, a bad flag, a crash) is a tool that could not run: still a failed
+# stage, but the message says it is not a finding. docs/process/tools.md lists the messages.
 run_tool() {
     local name="$1"; shift
+    local tool_name="$1"; [[ "$tool_name" == tool && $# -gt 1 ]] && tool_name="$2"
+    local log rc; log="$(mktemp)"
     bold "── $name"
-    "$@"
-    local rc=$?
+    "$@" 2>&1 | tee "$log"
+    rc=${PIPESTATUS[0]}
     if [[ $rc -eq 0 ]]; then pass "$name"
+    elif [[ $rc -eq 1 ]]; then fail "$name"
     elif [[ $rc -eq 127 ]] && ! in_ci; then skip "$name (tool not installed)"
-    else fail "$name"; fi
+    else
+        printf '\033[31mFAIL\033[0m %s: %s could not run (exit %s), not a finding\n' "$name" "$tool_name" "$rc"
+        failed+=("$name")
+        could_not_run_hint "$tool_name" "$rc" "$log"
+    fi
+    rm -f "$log"
+}
+
+# The last lines of the tool's output and what to do about it.
+could_not_run_hint() {
+    local tool_name="$1" rc="$2" log="$3"
+    tail -n 5 "$log" | sed 's/^/  | /'
+    case "$rc" in
+        125|126) echo "  Docker did not start the container: is Docker running, is the image pulled? See docs/process/tools.md." ;;
+        127) echo "  $tool_name is not installed and Docker is not available: run scripts/setup or start Docker. See docs/process/tools.md." ;;
+        *) echo "  $tool_name stopped with an error: read its output above, or install it with scripts/setup. See docs/process/tools.md." ;;
+    esac
 }
 
 opengrep_args() {
@@ -561,8 +583,8 @@ malicious_packages() {
         0|1|128) ;;   # clean, other vulnerabilities (not this gate), no packages found
         *)
             rm -f "$out"; head -n 3 "$err" | sed 's/^/  /'; rm -f "$err"
-            if in_ci; then fail "malicious-packages"; echo "  osv-scanner could not run or reach osv.dev (exit $rc)."
-            else warn "malicious-packages: osv-scanner could not run or reach osv.dev (exit $rc); fails in CI"; fi
+            if in_ci; then printf '\033[31mFAIL\033[0m malicious-packages: osv-scanner could not run (exit %s), not a finding\n' "$rc"; failed+=("malicious-packages"); echo "  osv-scanner did not run or could not reach osv.dev. See docs/process/tools.md."
+            else warn "malicious-packages: osv-scanner could not run (exit $rc), not a finding; fails in CI"; fi
             return ;;
     esac
     rm -f "$err"

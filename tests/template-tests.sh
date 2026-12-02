@@ -78,6 +78,40 @@ expect "clone: post-update does not vendor the rule sets again" 0 bash -c '! scr
 )
 expect "rules: checks.yml vendors the rules before sast and canary" 0 grep -q "if: matrix.stage == 'sast' || matrix.stage == 'canary'" none/.github/workflows/checks.yml
 
+echo "== a scanner that could not run is not a finding (issue 28)"
+rcstub="$work/rcstub"; mkdir -p "$rcstub"
+for t in gitleaks trivy osv-scanner opengrep; do printf '#!/usr/bin/env bash\necho "stub %s output"\nexit "${STUB_RC:-0}"\n' "$t" > "$rcstub/$t"; done
+# A stub docker: `docker info` works, `docker run` exits with STUB_RC.
+printf '#!/usr/bin/env bash\n[[ "$1" == info ]] && exit 0\necho "stub docker: the container did not start" >&2\nexit "${STUB_RC:-0}"\n' > "$rcstub/docker"
+chmod +x "$rcstub"/*
+# The scanners are not on this PATH, so every tool call goes through the stub docker.
+dockerpath="$work/dockeronly"; mkdir -p "$dockerpath"; cp "$rcstub/docker" "$dockerpath/docker"
+nodocker="$work/nodocker"; mkdir -p "$nodocker"; printf '#!/usr/bin/env bash\nexit 1\n' > "$nodocker/docker"; chmod +x "$nodocker/docker"
+(
+cd none || exit 1
+for stage in secrets fast deps licenses sast config; do
+    expect "tools: $stage: exit 1 is a finding (fails)" 1 env STUB_RC=1 PATH="$rcstub:$PATH" scripts/check "$stage"
+    expect "tools: $stage: exit 1 is not reported as could not run" 0 bash -c '! env STUB_RC=1 PATH="$0:$PATH" scripts/check "$1" 2>&1 | grep -q "could not run"' "$rcstub" "$stage"
+    expect_out "tools: $stage: exit 2 reads as could not run" "could not run \(exit 2\), not a finding" env STUB_RC=2 PATH="$rcstub:$PATH" scripts/check "$stage"
+    expect "tools: $stage: exit 2 still fails the stage" 1 env STUB_RC=2 PATH="$rcstub:$PATH" scripts/check "$stage"
+    # opengrep has no container image: its only path is the binary.
+    [[ "$stage" == sast ]] || expect_out "tools: $stage: Docker exit 125 reads as could not run" "could not run \(exit 125\), not a finding" env STUB_RC=125 PATH="$dockerpath:/usr/bin:/bin" scripts/check "$stage"
+    expect "tools: $stage: the stub tools at exit 0 pass" 0 env STUB_RC=0 PATH="$rcstub:$PATH" scripts/check "$stage"
+done
+expect_out "tools: the message names the tool and points to tools.md" "gitleaks could not run \(exit 2\)" env STUB_RC=2 PATH="$rcstub:$PATH" scripts/check secrets
+expect_out "tools: the message carries the last output lines" "stub gitleaks output" env STUB_RC=2 PATH="$rcstub:$PATH" scripts/check secrets
+# The Stop hook hands the message to the agent unchanged.
+rm -rf "$work/stophook"; git clone -q "$work/none" "$work/stophook"
+(
+cd "$work/stophook" || exit 1
+echo 'STOP_STAGES="secrets"' > project.config; echo change > changed.txt
+expect_out "tools: the Stop hook passes the could-not-run message through" "gitleaks could not run \(exit 2\), not a finding" env STUB_RC=2 PATH="$rcstub:$PATH" CLAUDE_PROJECT_DIR="$PWD" .claude/hooks/run-checks.sh
+)
+expect_out "tools: malicious-package gate: exit 2 in CI reads as could not run" "osv-scanner could not run \(exit 2\), not a finding" env CI=1 STUB_RC=2 PATH="$rcstub:$PATH" scripts/check deps
+expect_out "tools: a missing tool without Docker still skips locally" "SKIP secrets \(full history\) \(tool not installed\)" env PATH="$nodocker:/usr/bin:/bin" scripts/check secrets
+expect "tools: a missing tool without Docker fails in CI" 1 env CI=1 PATH="$nodocker:/usr/bin:/bin" scripts/check secrets
+)
+
 echo "== first commit of a new repository (issue 6) and the README order of the first push (issue 7)"
 gen first none
 (
