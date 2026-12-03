@@ -825,6 +825,35 @@ rm -rf "$rr" "$work/rr-work"
 echo "== hooks cases (jq, python3 and sed parsers)"
 (cd py && expect_out "hooks: all parsers" "PASS hooks \([0-9]+ cases x 3 parsers: sed python jq\)" scripts/check hooks)
 
+echo "== line endings: a checkout with core.autocrlf=true (the Git for Windows default) keeps LF (issue 28)"
+# git ls-files --eol prints w/lf or w/crlf for the working tree (grep on Windows hides a CR).
+weol() { git -C "$1" ls-files --eol -- "$2" | awk '{print $2}'; }
+rm -rf eol-attr eol-noattr none-noattr
+expect "eol: a new project has .gitattributes with eol=lf" 0 grep -qx '\* text=auto eol=lf' none/.gitattributes
+G -c core.autocrlf=true clone -q "$work/none" eol-attr
+for f in scripts/check tests/hooks/cases.tsv check.config .claude/hooks/git-policy.sh; do
+    expect "eol: autocrlf=true clone: $f is LF" 0 test "$(weol eol-attr "$f")" = w/lf
+done
+expect_out "eol: autocrlf=true clone: scripts/check hooks passes with every parser" "PASS hooks \([0-9]+ cases x 3 parsers" bash -c 'cd eol-attr && scripts/check hooks'
+# The failing case: without .gitattributes the same clone has CRLF files.
+cp -r none none-noattr
+(cd none-noattr && git rm -q .gitattributes && G commit -q --no-verify -m "chore: no attributes")
+G -c core.autocrlf=true clone -q "$work/none-noattr" eol-noattr
+expect "eol: autocrlf=true clone without .gitattributes: tests/hooks/cases.tsv is CRLF" 0 test "$(weol eol-noattr tests/hooks/cases.tsv)" = w/crlf
+# A case file that an editor saved with CRLF: the CR is not part of the command (python's json
+# rejects a raw CR, so without the strip the correct case reads as allowed and fails).
+(
+cd eol-attr || exit 1
+printf '2\tclaude/x\tbash\tgit tag v9\r\n' > tests/hooks/project-cases.tsv
+expect_out "eol: a CRLF project case passes with every parser" "PASS hooks \([0-9]+ cases x 3 parsers" scripts/check hooks
+printf '0\tclaude/x\tbash\tgit tag v9\r\n' > tests/hooks/project-cases.tsv
+expect "eol: a wrong CRLF project case fails" 1 scripts/check hooks
+rm -f tests/hooks/project-cases.tsv
+)
+# The python parser writes no CR before its newline (Windows text mode adds one unless told not to).
+expect "eol: the python parser prints a path without CR" 0 bash -c 'source none/.claude/hooks/parse-input.sh; input="{\"tool_input\":{\"file_path\":\"/p/README.md\"}}"; [[ "$(HOOK_PARSER=python hook_paths | od -An -c | tr -d " \n")" == "/p/README.md\\n" ]]'
+rm -rf eol-attr eol-noattr none-noattr
+
 echo "== hooks cases render per AI level: all 16 combinations of the four levels"
 for fl in ai-assist agentic; do for bl in ai-assist agentic; do for rl in ai-assist agentic; do for ul in ai-assist agentic; do
     d="lv-$fl-$bl-$rl-$ul"

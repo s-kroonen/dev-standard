@@ -41,6 +41,8 @@ CI.
   gitleaks, trivy and osv-scanner a fallback. There are no PowerShell versions of the scripts.
   Run `copier copy` and `copier update` from Git Bash too: their tasks call `bash`, and from
   PowerShell that name often finds the WSL bash; the tasks then stop with a message.
+  `.gitattributes` keeps the checkout in LF although Git for Windows sets `core.autocrlf=true`; an
+  editor that saves a file with CRLF changes only the working copy, and git stores LF.
 - **macOS:** Homebrew for the tools (`brew install gitleaks trivy osv-scanner opengrep lefthook
   vale`), or Docker for gitleaks, trivy and osv-scanner. opengrep, vale and lefthook have no image.
 

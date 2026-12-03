@@ -57,6 +57,13 @@ each breaking change ships a Copier migration or an upgrade note.
   live in `migrations/after-copy.sh` and `migrations/after-update.sh`. On Windows, both stop with
   a message when `bash` is not the bash of Git for Windows (WSL), so run Copier from Git Bash
   (issue 28).
+- Line endings on Windows. Git for Windows sets `core.autocrlf=true`, so a checkout wrote every
+  text file with CRLF, and `read` in the scripts kept the CR. A new `.gitattributes`
+  (`* text=auto eol=lf`, CRLF for `*.bat` and `*.cmd`) keeps every checkout LF. The `python` input
+  parser of the hooks writes no CR before its newline: on Windows it ended each path in `\r`, and
+  an Edit-tool change to a guardrail file whose pattern ends in `$` (`check.config`, `AGENTS.md`)
+  passed when `jq` was missing. The `hooks` stage strips a CR from each case of a CRLF case file
+  (issue 28).
 
 ### Added
 
@@ -87,6 +94,10 @@ each breaking change ships a Copier migration or an upgrade note.
   are standard files, so an update needs no edit. On Windows, run `bash scripts/setup` in Git Bash
   once to install the Windows builds. A scanner that exits with a code other than 0 and 1
   reads "could not run, not a finding"; the stage fails as before.
+- The project gains `.gitattributes` (LF line endings). A project with its own `.gitattributes`
+  resolves one conflict and keeps the `eol=lf` line. A Windows checkout keeps its CRLF files until
+  git writes them again: on a clean tree, `git rm -rq --cached . && git reset -q --hard` once.
+  `git add --renormalize .` then shows any file that was committed with CRLF.
 
 ## v0.3.0
 

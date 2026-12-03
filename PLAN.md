@@ -103,7 +103,29 @@ and Copier deletes the new project. Copier runs a task or migration given as a s
    `uname` and passes under a stub `MINGW64_NT` `uname`; on Linux it runs `git init` and
    replaces `__TODAY__`. The real run: `copier copy` from Git Bash on Windows.
 
-## F. Finish
+## F. Line endings on Windows
+
+Found in the real Windows run: `scripts/check hooks` fails 49 cases, all with the `python` parser.
+Git for Windows sets `core.autocrlf=true` in its system configuration, so a checkout writes every
+text file with CRLF; `.editorconfig` asks for LF, but git converts on checkout. Bash runs and
+sources CRLF scripts, yet `read` keeps the `\r`: each case of `tests/hooks/cases.tsv` ends with
+`\r`, the stage puts that raw control character into the JSON input, Python's `json` rejects it,
+the parser returns no command and the hooks allow everything. The `sed` parser ignores the
+character. The same `\r` reaches every script that reads a project file line by line (the canary's
+`expected.txt`, `scripts/update-standard`); `protect-paths.sh` strips it from `.guardrails`.
+
+1. `.gitattributes` in the template and in this repository: `* text=auto eol=lf`, so a checkout
+   writes LF whatever `core.autocrlf` says; `*.bat` and `*.cmd` keep CRLF (`cmd.exe` needs it).
+2. The `hooks` stage strips a trailing `\r` from each case: a `project-cases.tsv` that a Windows
+   editor saves with CRLF stays CRLF in the working tree until the next checkout.
+3. Upgrade note: an existing Windows checkout keeps its CRLF files until they are written again
+   (on a clean tree: `git rm -rq --cached . && git reset -q --hard`).
+4. Tests: a clone with `core.autocrlf=true` of a new project has LF in `scripts/check` and
+   `tests/hooks/cases.tsv` and passes `scripts/check hooks` with every parser; the same clone
+   without `.gitattributes` has CRLF. A `project-cases.tsv` with CRLF passes with a correct case
+   and fails with a wrong one, under every parser.
+
+## G. Finish
 
 - `scripts/lint`, `scripts/check docs`, `tests/template-tests.sh`, `tests/update-tests.sh` with
   `CI=true GITHUB_HEAD_REF=ccr-x GITHUB_BASE_REF=main` exported; zizmor and actionlint on the

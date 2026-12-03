@@ -1054,6 +1054,8 @@ hooks() {
     cd "$work" || return
     for parser in "${parsers[@]}"; do
         while IFS=$'\t' read -r want branch kind arg; do
+            # A case file saved with CRLF (a Windows editor): the CR is not part of the command.
+            arg="${arg%$'\r'}"
             [[ -z "$want" || "$want" == \#* ]] && continue
             git -C "$work" switch -q -C "$branch" 2>/dev/null
             if [[ "$kind" == edit ]]; then
