@@ -41,12 +41,12 @@ spec-driven process, with a layer of its own for what Spec Kit does not do: enfo
 | Checks | `scripts/check`: constitution sync, no code without gates, stack decided before plans, spikes only on spike branches, research notes dated and verified (decisions cite evidence, stale evidence fails), format/lint/typecheck, tests (0 tests fails), coverage of changed lines, safety tests, test integrity (deleted tests, skips, fewer asserts), **stack layer** (`stack-layer` + `architecture`, `complexity`, `perf`, `e2e`, `contract`, `security-native`, `fuzz`, `dast`: each decided once code exists), spec proof and scope (`proof`, `scope`), secrets (gitleaks incl. URL credentials, Discord webhooks, typed constants; no tracked `.env`), lockfiles + deps (trivy) + known malicious packages (osv-scanner `MAL-`), licences (trivy), SAST (opengrep + own rules), config (trivy), docs (markdownlint, links, **writing rule with Vale**: errors fail, warnings print; changed files only on a PR), `pr-text` (PR or MR body), security canary and quality canary of planted problems, hook tests with three input parsers; green on an empty repo |
 | Tools | `scripts/verify-package <pypi\|npm\|crates\|nuget\|pub> <name> [version]`: does the package exist, licence, last release (registry API) |
 | CI | GitHub (checks, PR title and PR text, label `agent` on agent PRs, guardrails, workflow audit with zizmor, optional CodeQL, release on tag with SBOM, cosign-signed checksums and provenance, optional Claude agent workflow, weekly settings check and long fuzz run) or GitLab (the same checks, tag pipeline with SBOM, release and back-merge MR) |
-| Repo settings | `scripts/repo-settings [--gitlab] plan\|apply\|verify`: rulesets (GitLab: protected branches, pipelines must succeed) for `main`/`dev` (PR, required checks, no bypass, no force push), squash title = PR title, labels |
+| Repo settings | `scripts/repo-settings [--gitlab] plan\|apply\|verify`: rulesets (GitLab: protected branches, pipelines must succeed) for `main`/`dev` (PR, required checks, signed commits, no bypass, no force push), squash title = PR title, labels |
 
 ## Requirements
 
 - [uv](https://docs.astral.sh/uv/) (runs Copier and Spec Kit with `uvx`, nothing to install globally)
-- Git, Bash; [lefthook](https://lefthook.dev) for the git hooks
+- Git, Bash (on Windows: Git for Windows, scripts run in Git Bash); [lefthook](https://lefthook.dev) for the git hooks. `scripts/setup` installs the pinned scanners and lefthook on Linux and on Windows in Git Bash; macOS uses Homebrew or Docker. Which tool runs where: [`docs/process/tools.md`](template/docs/process/tools.md)
 - Network on first run: Spec Kit and the opengrep rule sets are downloaded; `scripts/check docs` needs Node (markdownlint-cli2 via npx) and Vale (`scripts/install-tools vale`, pinned and checksum-verified); `scripts/verify-package` needs curl and jq
 
 ## Create a project
@@ -56,8 +56,9 @@ uvx --from copier==9.7.1 copier copy --trust gh:<owner>/dev-standard ./my-projec
 ```
 
 Copier asks the [questions](#questions), writes the files, then runs its tasks: `git init` (branch
-`dev`), `specify init` + the preset, constitution sync, and vendoring the opengrep rule sets.
-`--trust` is needed because of those tasks. Nothing is committed. Always generate from `gh:<owner>/dev-standard` (or an
+`dev`), `specify init` + the preset, constitution sync, and vendoring the opengrep rule sets (git-ignored: a download at the pinned commit; `scripts/setup` fetches it on every clone).
+`--trust` is needed because of those tasks. On Windows, run Copier from Git Bash: the tasks call
+`bash`, and from PowerShell that name often finds the WSL bash. Nothing is committed. Always generate from `gh:<owner>/dev-standard` (or an
 absolute path or URL): Copier stores the source in `.copier-answers.yml`, and a relative path stops
 `copier update` with "Updating is only supported in git-tracked templates".
 
@@ -75,10 +76,17 @@ uvx --from copier==9.7.1 copier copy --trust --defaults \
 
 1. `cd my-project && scripts/setup` (hooks, scanners, rule sets).
 2. Read `CONSTITUTION.md` and `AGENTS.md`; add project principles (VII+) with `/speckit-constitution` or by hand.
-3. Review, then make the first commit by hand: `chore: set up the repository from dev-standard`.
-4. Create the remote, push `dev`, create `main`, then `scripts/repo-settings apply` (GitHub: rulesets,
-   required checks `result` and `guardrails`, no bypass, labels `test-change`, `large-change`,
-   `guardrail-change`, `agent`). GitLab: protected branches and "Pipelines must succeed" by hand.
+3. Review, then make the first commit by hand: `chore: set up the repository from dev-standard`. The
+   very first commit of a new repository passes the branch check (no commit exists yet). A
+   repository that already has a commit, for example one created on GitHub with a README, makes
+   this commit once with `ALLOW_BRANCH=1 git commit -m "chore: set up the repository from dev-standard"`.
+4. A person creates the remote and pushes both branches: `git push -u origin dev && git push origin
+   dev:main`. Then the same person runs `scripts/repo-settings apply` (GitHub: rulesets without
+   bypass, required checks `result` and `guardrails`, labels `test-change`, `large-change`,
+   `guardrail-change`, `agent`). After it neither branch takes a direct push, so the order is
+   fixed: push first, apply second. The vendored opengrep rule sets are git-ignored, so the first
+   push to a public repository has nothing that trips the push protection (they come back with
+   `scripts/setup` on every clone). GitLab: protected branches and "Pipelines must succeed" by hand.
 5. Work through `TODO.md`: vision → assess and research → stack decision → stack layer (`docs/process/stack-layer.md`, skill `/stack-layer`) → build → review the research (item `<KEY>-6`).
 
 ## Questions

@@ -18,15 +18,28 @@ a release has neither. New checks, files and options that need no action are min
 
 ## Steps
 
-1. Branch `release/vX.Y.Z` from `dev`. The version comes from `scripts/next-version`.
+This repository has one long-lived branch, `main`; every change reaches it through a PR.
+
+1. The release commit `chore(release): vX.Y.Z` goes on a branch with a PR into `main`: a branch
+   `release/vX.Y.Z` from `main`, or the branch of the last PR of the release. The version comes
+   from `scripts/next-version`.
 2. In `CHANGELOG.md`, rename the top section to `## vX.Y.Z` with Added, Changed, Fixed and
    **Upgrade notes** (write `None.` when there is nothing to do). The notes name every renamed or
    removed standard file, every new label or required check, every new tool and every manual step.
 3. Run `tests/update-tests.sh` (CI job `update-test` does the same): projects of the previous
    release and of v0.1.0 update to the candidate without conflicts.
-4. A person reviews and merges the PR, tags `vX.Y.Z` on `main` and pushes the tag.
-5. The workflow `release.yml` publishes the GitHub release with the CHANGELOG section. A person
-   merges `main` back into `dev`.
+4. A person reviews and merges the PR, then tags `main` with a signed tag and pushes it:
+
+   ```bash
+   git fetch origin && git switch main && git pull
+   git tag -s vX.Y.Z -m "vX.Y.Z" && git push origin vX.Y.Z
+   ```
+
+   `git tag -s` signs with the key of `user.signingkey` (an SSH key with `gpg.format ssh`); GitHub
+   shows the tag as verified when it knows that key as a signing key. Set-up: the section "Signed
+   commits and tags" of the template's
+   [`workflow.md`](../template/docs/process/workflow.md.jinja).
+5. The workflow `release.yml` publishes the GitHub release with the CHANGELOG section.
 
 Changes to guardrail files of this repository (`.guardrails`) carry the label `guardrail-change`,
 set by the maintainer.

@@ -8,7 +8,17 @@
 2	dev	bash	git commit -m "docs: x"
 2	chore/APP-1-x	bash	git commit -m "docs: x"
 2	dev	bash	git push origin dev
-2	dev	bash	git switch -c feat/APP-2-x
+# git-policy: branches of the work types follow the AI levels of the project (copier answers):
+# an agentic level allows the branch, an ai-assist level blocks it
+{{ '0' if feature_level == 'agentic' else '2' }}	dev	bash	git switch -c feat/APP-2-x
+{{ '0' if feature_level == 'agentic' else '2' }}	feat/APP-2-x	bash	git commit -m "feat(APP-2): x"
+{{ '0' if bug_level == 'agentic' else '2' }}	dev	bash	git switch -c fix/APP-2-x
+{{ '0' if bug_level == 'agentic' else '2' }}	fix/APP-2-x	bash	git commit -m "fix(APP-2): x"
+{{ '0' if release_level == 'agentic' else '2' }}	dev	bash	git switch -c release/v1.0.0
+{{ '0' if release_level == 'agentic' else '2' }}	release/v1.0.0	bash	git commit -m "chore(release): v1.0.0"
+{{ '0' if update_level == 'agentic' else '2' }}	dev	bash	git switch -c chore/APP-2-update-dev-standard
+{{ '0' if update_level == 'agentic' else '2' }}	chore/APP-2-update-dev-standard	bash	git commit -m "chore(APP-2): update dev-standard to v1.0.0"
+0	dev	bash	git switch -c spike/x
 # git-policy: agent branches may commit and push their own branch
 0	claude/x	bash	git commit -m "fix(APP-3): x"
 0	claude/x	bash	git push -u origin claude/x

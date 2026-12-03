@@ -36,8 +36,18 @@ a diff to review.
      are renamed when they continue.
    - **Commit history**: the commit rule (`scripts/check commit-msg`) applies to new commits only.
      Old commits that break it do not matter; the PR check reads the commits of the PR.
-6. Run `scripts/setup` and `scripts/check all`. Fix what the checks find in project code; decide
+6. Commit the lockfile of the stack first (`uv.lock`, `package-lock.json`, `Cargo.lock`,
+   `pubspec.lock`): `scripts/setup` skips the frozen install with a warning while it is missing, and
+   the `lockfiles` gate fails, because the dependency scan sees nothing without it. In a Python
+   project the tools of the profile (`ruff`, `mypy`, `pytest`, `pytest-cov`) belong in
+   `[dependency-groups]` (or in an extra that a group pulls in): `uv run` does not install optional
+   extras, so tools only in `[project.optional-dependencies]` are missing at the first check.
+   Then run `scripts/setup` and `scripts/check all`. On Windows run them in Git Bash: `scripts/setup` installs
+   the pinned Windows builds of the scanners; [`docs/process/tools.md`](../template/docs/process/tools.md) lists what each platform needs. Fix what the checks find in project code; decide
    the stack layer with `/stack-layer`. Commit `.copier-answers.yml`.
+   An existing suite that takes longer than the Stop hook allows (`STOP_TIMEOUT`, 540 s) needs
+   `STOP_STAGES="fast"` in `project.config`: the hook then skips `test` and `build`, and CI runs them.
+   A person sets that line, see `docs/process/stack-layer.md` of the project.
 7. Open the PR, label `guardrail-change` (set by a maintainer), then `scripts/repo-settings apply`.
 
 After the merge the project updates like any other: `scripts/update-standard <KEY-n>`

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# Installs the pinned tools into .tools/bin (Linux x86_64): the template's tools (gitleaks, vale,
+# Installs the pinned tools into .tools/bin (Linux x86_64, or Git Bash on Windows x86_64): the template's tools (gitleaks, vale,
 # lefthook, ...) through template/scripts/install-tools, plus shellcheck and actionlint.
 #   scripts/install-tools                  everything
 #   scripts/install-tools vale shellcheck actionlint  only the named tools
@@ -8,7 +8,18 @@
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
 source ./check.config
-[[ "$(uname -s)-$(uname -m)" == "Linux-x86_64" ]] || { echo "Linux x86_64 only; use Homebrew or Docker here." >&2; exit 1; }
+case "$(uname -s)-$(uname -m)" in
+    Linux-x86_64) windows=false ;;
+    MINGW64_NT-*-x86_64|MSYS_NT-*-x86_64) windows=true ;;
+    *) echo "Linux x86_64 or Git Bash on Windows x86_64 only; use Homebrew or Docker here." >&2; exit 1 ;;
+esac
+unzip_to() { # zip dir (Git for Windows may ship no unzip: PowerShell is the fallback)
+    mkdir -p "$2"
+    if command -v unzip >/dev/null 2>&1; then unzip -q -o "$1" -d "$2"
+    elif command -v powershell.exe >/dev/null 2>&1; then
+        powershell.exe -NoProfile -Command "Expand-Archive -Force -LiteralPath '$(cygpath -w "$1")' -DestinationPath '$(cygpath -w "$2")'"
+    else echo "Neither unzip nor powershell.exe found to unpack $1." >&2; return 1; fi
+}
 
 shellcheck=false; actionlint=false; rest=()
 for t in "$@"; do
@@ -20,19 +31,31 @@ if [[ $# -eq 0 || ${#rest[@]} -gt 0 ]]; then template/scripts/install-tools "${r
 if $shellcheck; then
     dl="$(mktemp -d)"; trap 'rm -rf "$dl"' EXIT
     mkdir -p .tools/bin
-    curl -fsSL "https://github.com/koalaman/shellcheck/releases/download/v${SHELLCHECK_VERSION}/shellcheck-v${SHELLCHECK_VERSION}.linux.x86_64.tar.xz" -o "$dl/sc.tar.xz"
-    echo "$SHELLCHECK_SHA256  $dl/sc.tar.xz" | sha256sum -c --quiet - || { echo "Checksum mismatch for shellcheck" >&2; exit 1; }
-    tar -xJf "$dl/sc.tar.xz" -C "$dl"
-    install -m 0755 "$dl/shellcheck-v${SHELLCHECK_VERSION}/shellcheck" .tools/bin/shellcheck
+    if $windows; then
+        curl -fsSL "https://github.com/koalaman/shellcheck/releases/download/v${SHELLCHECK_VERSION}/shellcheck-v${SHELLCHECK_VERSION}.zip" -o "$dl/sc.zip"
+        echo "$SHELLCHECK_SHA256_WINDOWS  $dl/sc.zip" | sha256sum -c --quiet - || { echo "Checksum mismatch for shellcheck" >&2; exit 1; }
+        unzip_to "$dl/sc.zip" "$dl/sc" && cp "$dl/sc/shellcheck.exe" .tools/bin/
+    else
+        curl -fsSL "https://github.com/koalaman/shellcheck/releases/download/v${SHELLCHECK_VERSION}/shellcheck-v${SHELLCHECK_VERSION}.linux.x86_64.tar.xz" -o "$dl/sc.tar.xz"
+        echo "$SHELLCHECK_SHA256  $dl/sc.tar.xz" | sha256sum -c --quiet - || { echo "Checksum mismatch for shellcheck" >&2; exit 1; }
+        tar -xJf "$dl/sc.tar.xz" -C "$dl"
+        install -m 0755 "$dl/shellcheck-v${SHELLCHECK_VERSION}/shellcheck" .tools/bin/shellcheck
+    fi
     printf '%-12s %s\n' shellcheck "$(.tools/bin/shellcheck --version | sed -n 's/^version: //p')"
 fi
 
 if $actionlint; then
     dl="$(mktemp -d)"; trap 'rm -rf "$dl"' EXIT
     mkdir -p .tools/bin
-    curl -fsSL "https://github.com/rhysd/actionlint/releases/download/v${ACTIONLINT_VERSION}/actionlint_${ACTIONLINT_VERSION}_linux_amd64.tar.gz" -o "$dl/al.tar.gz"
-    echo "$ACTIONLINT_SHA256  $dl/al.tar.gz" | sha256sum -c --quiet - || { echo "Checksum mismatch for actionlint" >&2; exit 1; }
-    tar -xzf "$dl/al.tar.gz" -C "$dl" actionlint
-    install -m 0755 "$dl/actionlint" .tools/bin/actionlint
+    if $windows; then
+        curl -fsSL "https://github.com/rhysd/actionlint/releases/download/v${ACTIONLINT_VERSION}/actionlint_${ACTIONLINT_VERSION}_windows_amd64.zip" -o "$dl/al.zip"
+        echo "$ACTIONLINT_SHA256_WINDOWS  $dl/al.zip" | sha256sum -c --quiet - || { echo "Checksum mismatch for actionlint" >&2; exit 1; }
+        unzip_to "$dl/al.zip" "$dl/al" && cp "$dl/al/actionlint.exe" .tools/bin/
+    else
+        curl -fsSL "https://github.com/rhysd/actionlint/releases/download/v${ACTIONLINT_VERSION}/actionlint_${ACTIONLINT_VERSION}_linux_amd64.tar.gz" -o "$dl/al.tar.gz"
+        echo "$ACTIONLINT_SHA256  $dl/al.tar.gz" | sha256sum -c --quiet - || { echo "Checksum mismatch for actionlint" >&2; exit 1; }
+        tar -xzf "$dl/al.tar.gz" -C "$dl" actionlint
+        install -m 0755 "$dl/actionlint" .tools/bin/actionlint
+    fi
     printf '%-12s %s\n' actionlint "$(.tools/bin/actionlint -version | head -n1)"
 fi

@@ -18,6 +18,8 @@ export PATH="$here/.tools/bin:$PATH"   # pinned tools from scripts/setup (same a
 work="${1:-$(mktemp -d)}"; mkdir -p "$work"; cd "$work" || exit 1
 work="$PWD"
 res="$work/results.txt"; : > "$res"
+# A docker that is not running: with it first on PATH, a missing scanner has no container fallback.
+nodocker="$work/nodocker"; mkdir -p "$nodocker"; printf '#!/usr/bin/env bash\nexit 1\n' > "$nodocker/docker"; chmod +x "$nodocker/docker"
 strip() { sed 's/\x1b\[[0-9;]*m//g'; }
 G() { git -c user.name=t -c user.email=t@t "$@"; }
 # expect <name> <want exit> <command...>  (output of the command is shown only on a mismatch)
@@ -49,6 +51,291 @@ expect "none: scripts/check all" 0 scripts/check all
 expect "none: scripts/check all with CI=1" 0 env CI=1 scripts/check all
 expect_out "none: stack-layer skips without code" "SKIP stack-layer" scripts/check stack-layer
 )
+
+echo "== vendored opengrep rules: a download, not committed (a fresh clone vendors them)"
+(
+cd none || exit 1
+expect "rules: the project has the vendored rule sets" 0 test -f .opengrep/rules/open/SOURCE
+expect "rules: .gitignore ignores .opengrep/rules/open/" 0 git check-ignore -q .opengrep/rules/open/SOURCE
+expect "rules: no file of the folder is tracked" 1 bash -c 'git ls-files .opengrep/rules/open | grep -q .'
+expect "rules: scripts/post-update is quiet while nothing is tracked" 0 bash -c '! scripts/post-update 2>&1 | grep -q "is tracked by git"'
+git add -f .opengrep/rules/open/SOURCE
+expect_out "rules: post-update names the removal of a tracked folder" "git rm -r --cached .opengrep/rules/open" scripts/post-update
+git rm -q --cached .opengrep/rules/open/SOURCE
+)
+rm -rf clone; git clone -q none clone
+(
+cd clone || exit 1
+# The tools come from PATH (the pinned ones of this repository): no download of the binaries here.
+printf '#!/usr/bin/env bash\nexit 0\n' > scripts/install-tools
+expect "clone: the rule sets are missing before setup" 1 test -e .opengrep/rules/open
+expect "clone: sast fails in CI without the rule sets" 1 env CI=1 scripts/check sast
+expect "clone: canary fails in CI without the rule sets" 1 env CI=1 scripts/check canary
+expect_out "clone: sast skips locally and says to run scripts/setup" "run scripts/setup" scripts/check sast
+expect "clone: scripts/setup vendors the rule sets and exits 0" 0 scripts/setup
+expect "clone: the rule sets exist after setup" 0 test -f .opengrep/rules/open/SOURCE
+expect_out "clone: setup reports the scanners that run natively" "gitleaks +runs natively" scripts/setup
+expect_out "clone: setup reports a scanner with neither binary nor Docker" "gitleaks +NOT available: no binary and no running Docker" env PATH="$work/nodocker:/usr/bin:/bin" scripts/setup
+expect "clone: sast passes after setup (CI mode)" 0 env CI=1 scripts/check sast
+expect "clone: canary passes after setup (CI mode)" 0 env CI=1 scripts/check canary
+expect "clone: post-update does not vendor the rule sets again" 0 bash -c '! scripts/post-update 2>&1 | grep -q "vendoring them"'
+)
+expect "rules: checks.yml vendors the rules before sast and canary" 0 grep -q "if: matrix.stage == 'sast' || matrix.stage == 'canary'" none/.github/workflows/checks.yml
+
+echo "== a scanner that could not run is not a finding (issue 28)"
+rcstub="$work/rcstub"; mkdir -p "$rcstub"
+for t in gitleaks trivy osv-scanner opengrep; do printf '#!/usr/bin/env bash\necho "stub %s output"\nexit "${STUB_RC:-0}"\n' "$t" > "$rcstub/$t"; done
+# A stub docker: `docker info` works, `docker run` exits with STUB_RC.
+printf '#!/usr/bin/env bash\n[[ "$1" == info ]] && exit 0\necho "stub docker: the container did not start" >&2\nexit "${STUB_RC:-0}"\n' > "$rcstub/docker"
+chmod +x "$rcstub"/*
+# The scanners are not on this PATH, so every tool call goes through the stub docker.
+dockerpath="$work/dockeronly"; mkdir -p "$dockerpath"; cp "$rcstub/docker" "$dockerpath/docker"
+(
+cd none || exit 1
+for stage in secrets fast deps licenses sast config; do
+    expect "tools: $stage: exit 1 is a finding (fails)" 1 env STUB_RC=1 PATH="$rcstub:$PATH" scripts/check "$stage"
+    expect "tools: $stage: exit 1 is not reported as could not run" 0 bash -c '! env STUB_RC=1 PATH="$0:$PATH" scripts/check "$1" 2>&1 | grep -q "could not run"' "$rcstub" "$stage"
+    expect_out "tools: $stage: exit 2 reads as could not run" "could not run \(exit 2\), not a finding" env STUB_RC=2 PATH="$rcstub:$PATH" scripts/check "$stage"
+    expect "tools: $stage: exit 2 still fails the stage" 1 env STUB_RC=2 PATH="$rcstub:$PATH" scripts/check "$stage"
+    # opengrep has no container image: its only path is the binary.
+    [[ "$stage" == sast ]] || expect_out "tools: $stage: Docker exit 125 reads as could not run" "could not run \(exit 125\), not a finding" env STUB_RC=125 PATH="$dockerpath:/usr/bin:/bin" scripts/check "$stage"
+    expect "tools: $stage: the stub tools at exit 0 pass" 0 env STUB_RC=0 PATH="$rcstub:$PATH" scripts/check "$stage"
+done
+expect_out "tools: the message names the tool and points to tools.md" "gitleaks could not run \(exit 2\)" env STUB_RC=2 PATH="$rcstub:$PATH" scripts/check secrets
+expect_out "tools: the message carries the last output lines" "stub gitleaks output" env STUB_RC=2 PATH="$rcstub:$PATH" scripts/check secrets
+# The Stop hook hands the message to the agent unchanged.
+rm -rf "$work/stophook"; git clone -q "$work/none" "$work/stophook"
+(
+cd "$work/stophook" || exit 1
+echo 'STOP_STAGES="secrets"' > project.config; echo change > changed.txt
+expect_out "tools: the Stop hook passes the could-not-run message through" "gitleaks could not run \(exit 2\), not a finding" env STUB_RC=2 PATH="$rcstub:$PATH" CLAUDE_PROJECT_DIR="$PWD" .claude/hooks/run-checks.sh
+)
+expect_out "tools: malicious-package gate: exit 2 in CI reads as could not run" "osv-scanner could not run \(exit 2\), not a finding" env CI=1 STUB_RC=2 PATH="$rcstub:$PATH" scripts/check deps
+expect_out "tools: a missing tool without Docker still skips locally" "SKIP secrets \(full history\) \(tool not installed\)" env PATH="$nodocker:/usr/bin:/bin" scripts/check secrets
+expect "tools: a missing tool without Docker fails in CI" 1 env CI=1 PATH="$nodocker:/usr/bin:/bin" scripts/check secrets
+)
+
+echo "== native tools on Windows (Git Bash): stub uname and curl, fake release files (issue 28)"
+winfix="$work/winfix"; winbin="$work/winstub"; rm -rf "$winfix" "$winbin"; mkdir -p "$winfix" "$winbin"
+(
+cd none || exit 1
+# shellcheck source=/dev/null
+source ./check.config
+python3 - "$winfix" "$GITLEAKS_VERSION" "$TRIVY_VERSION" "$VALE_VERSION" <<'PY'
+import sys, zipfile, os
+d, gl, tr, va = sys.argv[1:]
+def z(name, members):
+    with zipfile.ZipFile(os.path.join(d, name), "w") as f:
+        for m in members: f.writestr(m, "#!/usr/bin/env bash\necho fake " + m + "\n")
+z(f"gitleaks_{gl}_windows_x64.zip", ["gitleaks.exe", "README.md"])
+z(f"trivy_{tr}_windows-64bit.zip", ["trivy.exe", "contrib/html.tpl"])
+z(f"vale_{va}_Windows_64-bit.zip", ["vale.exe"])
+z("opengrep_windows_x86.zip", ["opengrep.exe", "libgmp-10.dll"])
+PY
+printf '#!/usr/bin/env bash\necho fake osv\n' > "$winfix/osv-scanner_windows_amd64.exe"
+printf '#!/usr/bin/env bash\necho fake lefthook\n' | gzip -c > "$winfix/lefthook_${LEFTHOOK_VERSION}_Windows_x86_64.gz"
+)
+# A stub uname (Git Bash on Windows) and a stub curl that serves the fake files; STUB_BAD names one file that fails.
+cat > "$winbin/uname" <<'STUB'
+#!/usr/bin/env bash
+case "$1" in -s) echo "${STUB_UNAME:-MINGW64_NT-10.0-26100}" ;; -m) echo x86_64 ;; *) echo "${STUB_UNAME:-MINGW64_NT-10.0-26100}" ;; esac
+STUB
+cat > "$winbin/curl" <<'STUB'
+#!/usr/bin/env bash
+out=""; url=""
+while [[ $# -gt 0 ]]; do case "$1" in -o) out="$2"; shift 2 ;; -*) shift ;; *) url="$1"; shift ;; esac; done
+f="${url##*/}"
+[[ -n "${STUB_BAD:-}" && "$f" == *"$STUB_BAD"* ]] && { echo "curl: (22) 404" >&2; exit 22; }
+cp "$STUB_FIXTURES/$f" "$out"
+STUB
+chmod +x "$winbin"/*
+rm -rf winproj; cp -r none winproj
+(
+cd winproj || exit 1
+# The checksums of the fake files replace the real ones (a later assignment wins).
+{ for pair in GITLEAKS:gitleaks_*_windows_x64.zip TRIVY:trivy_*_windows-64bit.zip VALE:vale_*_Windows_64-bit.zip OPENGREP:opengrep_windows_x86.zip OSV:osv-scanner_windows_amd64.exe LEFTHOOK:lefthook_*_Windows_x86_64.gz; do
+      printf '%s_SHA256_WINDOWS="%s"\n' "${pair%%:*}" "$(sha256sum "$winfix"/${pair#*:} | cut -d' ' -f1)"; done; } >> check.config
+export STUB_FIXTURES="$winfix"
+expect "windows: scripts/install-tools succeeds under Git Bash" 0 env PATH="$winbin:$PATH" scripts/install-tools
+for f in gitleaks.exe trivy.exe osv-scanner.exe opengrep.exe libgmp-10.dll lefthook.exe vale.exe; do
+    expect "windows: .tools/bin/$f is installed" 0 test -f ".tools/bin/$f"
+done
+expect "windows: the archive's extra files are not installed" 1 test -e .tools/bin/README.md
+rm -rf .tools
+expect "macOS: scripts/install-tools is rejected with a pointer to Homebrew and Docker" 1 env STUB_UNAME=Darwin PATH="$winbin:$PATH" scripts/install-tools
+expect_out "windows: a failed download is not fatal and is reported" "Not installed natively: vale" env STUB_BAD=vale PATH="$winbin:$PATH" scripts/install-tools
+expect "windows: a failed download leaves the other tools installed" 0 test -f .tools/bin/gitleaks.exe
+expect "windows: the failed tool is absent" 1 test -e .tools/bin/vale.exe
+rm -rf .tools
+# A checksum mismatch is a failed download: nothing unverified is installed.
+sed -i 's/^GITLEAKS_SHA256_WINDOWS=.*/GITLEAKS_SHA256_WINDOWS="0000000000000000000000000000000000000000000000000000000000000000"/' check.config
+expect_out "windows: a checksum mismatch is reported" "Checksum mismatch for .*gitleaks" env PATH="$winbin:$PATH" scripts/install-tools
+expect "windows: a checksum mismatch installs nothing unverified" 1 test -e .tools/bin/gitleaks.exe
+expect "windows: a failed install does not fail scripts/install-tools" 0 env PATH="$winbin:$PATH" scripts/install-tools gitleaks
+rm -rf .tools
+# On Linux the same failure stays fatal.
+expect "linux: a failed download stays fatal" 1 env PATH="$winbin:$PATH" STUB_UNAME=Linux scripts/install-tools gitleaks
+)
+
+echo "== Docker fallback from Git Bash: stub uname, cygpath and docker (issue 28)"
+dockrec="$work/dockrec"; rm -rf "$dockrec"; mkdir -p "$dockrec"
+# A docker that records its arguments and the MSYS variables of its environment in $STUB_LOG.
+cat > "$dockrec/docker" <<'STUB'
+#!/usr/bin/env bash
+[[ "$1" == info ]] && exit 0
+{ printf 'ARG %s\n' "$@"; env | grep -E '^(MSYS_NO_PATHCONV|MSYS2_ARG_CONV_EXCL)=' | sed 's/^/ENV /'; } > "$STUB_LOG"
+exit 0
+STUB
+printf '#!/usr/bin/env bash\n[[ "$1" == -w ]] || exit 1\nprintf "C:\\\\win%%s\\n" "${2//\\//\\\\}"\n' > "$dockrec/cygpath"
+chmod +x "$dockrec"/*
+(
+cd none || exit 1
+bash_path="$dockrec:/usr/bin:/bin"
+log="$work/docker.log"
+# Git Bash: the path conversion is off, the host path is in Windows form, git trusts the mount.
+rm -f "$log"; env STUB_LOG="$log" STUB_UNAME=MINGW64_NT-10.0-26100 PATH="$work/winstub:$bash_path" scripts/check secrets >/dev/null 2>&1
+expect "docker: Git Bash: the secrets stage calls docker run" 0 test -s "$log"
+expect "docker: Git Bash: -w /scan reaches Docker unchanged" 0 bash -c 'grep -A1 -x -- "ARG -w" "$0" | grep -qx "ARG /scan"' "$log"
+expect "docker: Git Bash: MSYS_NO_PATHCONV=1 is set for the call" 0 grep -qx "ENV MSYS_NO_PATHCONV=1" "$log"
+expect "docker: Git Bash: MSYS2_ARG_CONV_EXCL=* is set for the call" 0 grep -qxF "ENV MSYS2_ARG_CONV_EXCL=*" "$log"
+expect "docker: Git Bash: the volume uses the Windows path" 0 grep -qE '^ARG C:\\win\\.*:/scan:ro$' "$log"
+expect "docker: Git Bash: safe.directory is set through the environment" 0 bash -c 'grep -qx "ARG GIT_CONFIG_VALUE_0=/scan" "$0" && grep -qx "ARG GIT_CONFIG_KEY_0=safe.directory" "$0" && grep -qx "ARG GIT_CONFIG_COUNT=1" "$0"' "$log"
+# Linux: the call stays as before (no conversion variables, the host path as it is).
+rm -f "$log"; env STUB_LOG="$log" PATH="$bash_path" scripts/check secrets >/dev/null 2>&1
+expect "docker: Linux: no MSYS variables" 1 grep -q "ENV MSYS" "$log"
+expect "docker: Linux: the volume is the plain host path" 0 grep -qxF "ARG $PWD:/scan:ro" "$log"
+expect "docker: Linux: -w /scan" 0 bash -c 'grep -A1 -x -- "ARG -w" "$0" | grep -qx "ARG /scan"' "$log"
+expect "docker: Linux: gitleaks gets safe.directory" 0 grep -qx "ARG GIT_CONFIG_VALUE_0=/scan" "$log"
+# A tool that does not read git gets no git configuration.
+rm -f "$log"; env STUB_LOG="$log" PATH="$bash_path" scripts/check config >/dev/null 2>&1
+expect "docker: trivy gets no git configuration" 1 grep -q "ARG GIT_CONFIG" "$log"
+)
+# A worktree: its .git file names a directory outside the mount.
+rm -rf "$work/wtmain" "$work/wt"; git clone -q "$work/none" "$work/wtmain"; G -C "$work/wtmain" worktree add -q "$work/wt" -b wtbranch
+(
+cd "$work/wt" || exit 1
+log="$work/docker-wt.log"; common="$(cd "$work/wtmain" && cd "$(git rev-parse --git-common-dir)" && pwd)"
+expect "docker: the worktree has a .git file" 0 test -f .git
+rm -f "$log"; env STUB_LOG="$log" PATH="$dockrec:/usr/bin:/bin" scripts/check secrets >/dev/null 2>&1
+expect "docker: Linux worktree: the git directory is mounted where the .git file names it" 0 grep -qxF "ARG $common:$common:ro" "$log"
+expect_out "docker: Git Bash worktree: the stage says the worktree needs the native tool" "git worktree.*Install gitleaks natively" env STUB_LOG="$log" STUB_UNAME=MINGW64_NT-10.0-26100 PATH="$work/winstub:$dockrec:/usr/bin:/bin" scripts/check secrets
+expect "docker: Git Bash worktree: the stage fails" 1 env STUB_LOG="$log" STUB_UNAME=MINGW64_NT-10.0-26100 PATH="$work/winstub:$dockrec:/usr/bin:/bin" scripts/check secrets
+)
+rm -rf "$work/wt" "$work/wtmain"
+
+echo "== Copier tasks and migrations on Windows: no cmd.exe syntax, the OS check of the scripts (issue 28)"
+# On Windows, Copier runs a task string through cmd.exe: shell syntax and a bare script path fail.
+taskcheck="$work/taskcheck.py"
+cat > "$taskcheck" <<'PY'
+import re, sys, yaml
+conf = yaml.safe_load(open(sys.argv[1], encoding="utf-8"))
+bad = []
+for kind in ("_tasks", "_migrations"):
+    for t in conf.get(kind, []):
+        cmd = t["command"] if isinstance(t, dict) else t
+        if isinstance(cmd, list):
+            continue
+        text = re.sub(r"\{\{.*?\}\}", "", cmd)
+        if re.search(r"[|&;<>`]|\$\(", text) or "/" in cmd.split()[0]:
+            bad.append(kind + ": " + cmd)
+for b in bad:
+    print("cmd.exe cannot run " + b)
+sys.exit(1 if bad else 0)
+PY
+pyy() { uvx --from pyyaml==6.0.4 python -I "$@"; }
+expect "copier: tasks and migrations hold no cmd.exe syntax" 0 pyy "$taskcheck" "$here/copier.yml"
+sed 's|^  - command: bash scripts/update-rules$|  - command: scripts/update-rules|' "$here/copier.yml" > "$work/copier-path.yml"
+expect "copier: a task that is a bare script path fails the check" 1 pyy "$taskcheck" "$work/copier-path.yml"
+sed 's|^_tasks:$|&\n  - command: grep -rl x . \| xargs -r true|' "$here/copier.yml" > "$work/copier-pipe.yml"
+expect "copier: a task with a pipe fails the check" 1 pyy "$taskcheck" "$work/copier-pipe.yml"
+expect "copier: a new project has no __TODAY__ left" 1 grep -rq --exclude-dir=.git __TODAY__ none
+tc="$work/taskcopy"; rm -rf "$tc"; mkdir -p "$tc/scripts"
+printf 'date: __TODAY__\n' > "$tc/a.md"
+printf '#!/usr/bin/env bash\ntouch post-update.ran\n' > "$tc/scripts/post-update"
+(
+cd "$tc" || exit 1
+expect "after-copy: Windows with a bash that is not Git Bash (WSL) stops" 1 env STUB_UNAME=Linux PATH="$work/winstub:$PATH" bash "$here/migrations/after-copy.sh" windows
+expect_out "after-copy: the stop names Git Bash" "Run Copier from Git Bash" env STUB_UNAME=Linux PATH="$work/winstub:$PATH" bash "$here/migrations/after-copy.sh" windows
+expect "after-copy: the stop leaves the directory without a repository" 1 test -d .git
+expect "after-copy: Windows under Git Bash runs" 0 env STUB_UNAME=MINGW64_NT-10.0-26100 PATH="$work/winstub:$PATH" bash "$here/migrations/after-copy.sh" windows
+expect "after-copy: the repository is on branch dev" 0 bash -c '[[ "$(git symbolic-ref --short HEAD)" == dev ]]'
+expect "after-copy: __TODAY__ becomes the date" 0 grep -qxE 'date: [0-9]{4}-[0-9]{2}-[0-9]{2}' a.md
+expect "after-copy: Linux runs" 0 bash "$here/migrations/after-copy.sh" linux
+expect "after-update: Windows with a bash that is not Git Bash (WSL) stops" 1 env STUB_UNAME=Linux PATH="$work/winstub:$PATH" bash "$here/migrations/after-update.sh" windows
+expect "after-update: the stop runs no post-update" 1 test -e post-update.ran
+expect "after-update: Windows under Git Bash runs post-update" 0 bash -c 'env STUB_UNAME=MINGW64_NT-10.0-26100 PATH="$0:$PATH" bash "$1" windows && test -e post-update.ran' "$work/winstub" "$here/migrations/after-update.sh"
+expect "after-update: the scripts are executable" 0 test -x scripts/post-update
+)
+rm -rf "$tc"
+
+echo "== repo-settings: signed commits on main and dev (stub gh)"
+# jq.exe on Windows ends every output line with CRLF: a stub jq that does the same (also used by
+# the line-endings section). REAL_JQ is the jq it wraps.
+crjq="$work/crjq"; rm -rf "$crjq"; mkdir -p "$crjq"
+cat > "$crjq/jq" <<'STUB'
+#!/usr/bin/env bash
+set -o pipefail
+"$REAL_JQ" "$@" | sed 's/\r$//; s/$/\r/'
+STUB
+chmod +x "$crjq/jq"
+REAL_JQ="$(command -v jq)"; export REAL_JQ
+# od shows the CR on every platform (grep on Windows reads in text mode and hides it).
+expect "eol: the stub jq writes CRLF" 0 bash -c 'PATH="$0:$PATH" jq -r .a <<<"{\"a\":1}" | od -An -c | grep -qF "\r"' "$crjq"
+ghstub="$work/ghstub"; rm -rf "$ghstub"; mkdir -p "$ghstub"
+# A gh that answers the three API reads of `verify` for the repository o/r; $STUB_RULESET is the live ruleset.
+cat > "$ghstub/gh" <<'STUB'
+#!/usr/bin/env bash
+[[ "$1" == api ]] || exit 1
+ep="$2"; shift 2; f=""
+[[ "${1:-}" == --jq ]] && f="$2"
+case "$ep" in
+    repos/o/r/rulesets) j='[{"id": 7, "name": "dev-standard"}]' ;;
+    repos/o/r/rulesets/7) j="$(cat "$STUB_RULESET")" ;;
+    repos/o/r) j='{"squash_merge_commit_title": "PR_TITLE"}' ;;
+    *) exit 1 ;;
+esac
+# gh --jq uses a built-in jq that writes LF on every platform.
+if [[ -n "$f" ]]; then "${REAL_JQ:-jq}" -r "$f" <<<"$j" | tr -d '\r'; else printf '%s\n' "$j"; fi
+STUB
+chmod +x "$ghstub/gh"
+printf '%s\n' '{"enforcement": "active", "bypass_actors": [], "rules": [{"type": "deletion"}, {"type": "non_fast_forward"},
+  {"type": "pull_request"}, {"type": "required_status_checks", "parameters": {"required_status_checks": [{"context": "result"}, {"context": "guardrails"}]}},
+  {"type": "required_signatures"}]}' > "$work/ruleset-signed.json"
+jq '.rules |= map(select(.type != "required_signatures"))' "$work/ruleset-signed.json" > "$work/ruleset-unsigned.json"
+(
+cd none || exit 1
+expect "repo-settings: plan renders" 0 env GH_REPO=o/r scripts/repo-settings plan
+expect "repo-settings: plan requires signed commits" 0 bash -c 'GH_REPO=o/r scripts/repo-settings plan | grep -q "\"required_signatures\""'
+expect "repo-settings: REQUIRE_SIGNED_COMMITS=false leaves the rule out" 1 bash -c 'GH_REPO=o/r REQUIRE_SIGNED_COMMITS=false scripts/repo-settings plan | grep -q "\"required_signatures\""'
+expect "repo-settings: verify passes with the rule live" 0 env GH_REPO=o/r STUB_RULESET="$work/ruleset-signed.json" PATH="$ghstub:$PATH" scripts/repo-settings verify
+expect_out "repo-settings: verify names a missing signature rule" "rule missing: required_signatures" env GH_REPO=o/r STUB_RULESET="$work/ruleset-unsigned.json" PATH="$ghstub:$PATH" scripts/repo-settings verify
+expect "repo-settings: verify fails without the rule" 1 env GH_REPO=o/r STUB_RULESET="$work/ruleset-unsigned.json" PATH="$ghstub:$PATH" scripts/repo-settings verify
+expect "repo-settings: verify passes without the rule when it is switched off" 0 env GH_REPO=o/r REQUIRE_SIGNED_COMMITS=false STUB_RULESET="$work/ruleset-unsigned.json" PATH="$ghstub:$PATH" scripts/repo-settings verify
+# The scripts that wrap jq in a function test for the binary with `type -P`: `command -v jq` also
+# finds the function, so a machine without jq would read as one with jq.
+for s in scripts/check scripts/repo-settings scripts/verify-package; do
+    expect "jq wrapper: $s defines jq()" 0 grep -q '^jq() { command jq' "$s"
+    expect "jq wrapper: $s does not test for jq with command -v" 1 grep -q 'command -v jq' "$s"
+done
+# jq.exe on Windows writes CRLF: verify still compares clean values.
+expect "repo-settings: verify passes with a jq that writes CRLF" 0 env GH_REPO=o/r STUB_RULESET="$work/ruleset-signed.json" PATH="$crjq:$ghstub:$PATH" scripts/repo-settings verify
+expect "workflow.md: the release tag is signed" 0 grep -qF 'git tag -s v<x.y.z>' docs/process/workflow.md
+)
+
+echo "== first commit of a new repository (issue 6) and the README order of the first push (issue 7)"
+gen first none
+(
+cd first || exit 1
+expect "first commit: a repository without a commit has no HEAD" 1 git rev-parse --verify -q HEAD
+expect "first commit: the very first commit passes the branch check" 0 scripts/check branch
+G commit -q --no-verify --allow-empty -m "chore: init"
+expect "first commit: the next commit on dev fails the branch check" 1 scripts/check branch
+expect "first commit: ALLOW_BRANCH=1 lets the first commit of a repository that has one pass" 0 env ALLOW_BRANCH=1 scripts/check branch
+expect "first commit: the generated workflow.md names ALLOW_BRANCH=1" 0 grep -q 'ALLOW_BRANCH=1' docs/process/workflow.md
+expect "first push: the generated workflow.md names the push before repo-settings" 0 grep -q 'git push -u origin dev && git push origin dev:main`.* only then runs `scripts/repo-settings apply`' docs/process/workflow.md
+)
+expect "first push: the README names the push order" 0 grep -q 'git push -u origin dev && git push' "$here/README.md"
+expect "first push: the README names ALLOW_BRANCH=1" 0 grep -q 'ALLOW_BRANCH=1 git commit' "$here/README.md"
 
 echo "== writing rule (Vale), AI attribution, lint-file hook"
 (
@@ -372,6 +659,18 @@ sed -i 's|^BUILD_CMD=.*|BUILD_CMD="false"|' check.config
 expect "stop hook: blocks (exit 2) when the build fails" 2 stop
 sed -i 's|^STOP_STAGES=.*|STOP_STAGES="fast test"|' check.config
 expect "stop hook: STOP_STAGES without build ignores the build" 0 stop
+echo "-- hooks: the Stop hook under its time limit (issue 11)"
+cp project.config "$work/project.config.stop"
+printf 'STOP_STAGES="test"\nSTOP_TIMEOUT=4\nTEST_CMD="sleep 60"\n' >> project.config
+stopout() { rm -rf .git/agent-checks; CLAUDE_PROJECT_DIR=$PWD bash .claude/hooks/run-checks.sh 2>&1; }
+t0=$SECONDS
+expect "stop hook: a stage over STOP_TIMEOUT lets the agent stop (exit 0)" 0 bash -c 'rm -rf .git/agent-checks; CLAUDE_PROJECT_DIR=$PWD bash .claude/hooks/run-checks.sh >/dev/null 2>&1'
+expect_out "stop hook: ... and says the stages took longer than the hook allows" "took longer than the Stop hook allows.*STOP_STAGES=fast in project.config" stopout
+[[ $((SECONDS - t0)) -lt 40 ]] && echo "ok   stop hook: ... within the limit, not after the 60 s stage" | tee -a "$res" || echo "FAIL stop hook: the limit did not end the stage" | tee -a "$res"
+expect "stop hook: a timeout is not a failing run (no failure count, no pass mark)" 0 bash -c '[ ! -e .git/agent-checks/failures ] && [ ! -e .git/agent-checks/passed ]'
+printf 'TEST_CMD="false"\n' >> project.config
+expect "stop hook: a stage that fails inside the limit still blocks (exit 2)" 2 bash -c 'rm -rf .git/agent-checks; CLAUDE_PROJECT_DIR=$PWD bash .claude/hooks/run-checks.sh >/dev/null 2>&1'
+cp "$work/project.config.stop" project.config
 
 echo "-- hook: LINT_FILE_CMD (ruff) reports a problem to the agent"
 printf 'import os\n' > src/t/unused.py
@@ -381,7 +680,115 @@ expect_out "lint-file hook: ... and names the file" "unused.py" lintin
 printf '"""Unused."""\n' > src/t/unused.py
 expect "lint-file hook: a clean python file exits 0" 0 lintin
 rm -f src/t/unused.py
-git checkout -q check.config src
+
+echo "-- hooks: the stack's tools run on the stack's files only (issue 25)"
+printf 'FROM python:3.13\nRUN echo hi\n' > Dockerfile; printf 'name: x\non: push\n' > ci.yml
+hookf() { echo "{\"tool_input\":{\"file_path\":\"$PWD/$1\"}}" | CLAUDE_PROJECT_DIR=$PWD bash .claude/hooks/format-file.sh 2>&1; }
+for f in Dockerfile ci.yml; do
+    expect_out "file glob: a $f gets no ruff run (silent)" "^$" hookf "$f"
+    expect "file glob: a $f gets no ruff run (exit 0)" 0 bash -c "echo '{\"tool_input\":{\"file_path\":\"$PWD/$f\"}}' | CLAUDE_PROJECT_DIR=$PWD bash .claude/hooks/format-file.sh"
+done
+cp project.config "$work/project.config.bak"
+printf 'FORMAT_FILE_GLOB=""\nLINT_FILE_GLOB=""\n' >> project.config
+expect_out "file glob: empty globs run ruff on a Dockerfile (the old behaviour)" "ruff" hookf Dockerfile
+expect "file glob: ... and the lint hook then exits 2" 2 bash -c "echo '{\"tool_input\":{\"file_path\":\"$PWD/Dockerfile\"}}' | CLAUDE_PROJECT_DIR=$PWD bash .claude/hooks/lint-file.sh"
+cp "$work/project.config.bak" project.config
+printf 'FORMAT_FILE_GLOB="*.py *.pyi Dockerfile"\n' >> project.config
+expect_out "file glob: a project widens the glob in project.config" "ruff" hookf Dockerfile
+cp "$work/project.config.bak" project.config
+printf 'import os\n' > src/t/unused.py
+expect "file glob: a .py file still gets the lint run (exit 2)" 2 lintin
+expect_out "file glob: ... and a .pyi file too" "unused.pyi" bash -c 'cp src/t/unused.py src/t/unused.pyi; echo "{\"tool_input\":{\"file_path\":\"$PWD/src/t/unused.pyi\"}}" | CLAUDE_PROJECT_DIR=$PWD bash .claude/hooks/lint-file.sh 2>&1'
+rm -f src/t/unused.py src/t/unused.pyi Dockerfile ci.yml
+printf '# Title\n\nYou run it.\n' > docs/w.md
+expect "file glob: the writing rule still runs on Markdown (exit 2)" 2 bash -c "echo '{\"tool_input\":{\"file_path\":\"$PWD/docs/w.md\"}}' | CLAUDE_PROJECT_DIR=$PWD bash .claude/hooks/lint-file.sh"
+rm -f docs/w.md
+
+echo "-- test count keeps the project's pytest options (issue 14)"
+# listed <var>: how many lines the profile's list command prints (the number scripts/check counts)
+listed() { bash -c 'source ./check.config; [[ -f project.config ]] && source ./project.config; bash -c "${!1}" 2>/dev/null | grep -c . || true' _ "$1"; }
+setopts() { sed -i '/^addopts/d' pyproject.toml; [[ -z "$1" ]] || sed -i "s|^\[tool.pytest.ini_options\]|&\naddopts = \"$1\"|" pyproject.toml; }
+setopts "-ra -q"
+expect_out "pytest count: the plain 'grep ::' filter finds 0 tests with addopts -q (the bug)" "^0$" bash -c "uv run pytest --collect-only -q 2>/dev/null | grep -c '::' || true"
+for o in "" "-ra" "-ra -q" "-ra -q -q" "-qqq" "--import-mode=importlib" "--import-mode=importlib -q" "-p no:cacheprovider -q"; do
+    setopts "$o"
+    expect_out "pytest count: addopts [$o] lists the 2 tests" "^2$" listed TEST_LIST_CMD
+    expect_out "pytest count: addopts [$o] lists the 1 safety test" "^1$" listed SAFETY_TEST_LIST_CMD
+done
+setopts "-q -m nomatch"
+expect_out "pytest count: zero tests stay zero with addopts -q" "^0$" listed TEST_LIST_CMD
+expect "pytest count: zero tests still fail test-count with addopts -q" 1 scripts/check test
+setopts "-q"
+expect_out "pytest count: scripts/check test counts the tests with addopts -q" "PASS test-count \(2 tests\)" scripts/check test
+
+echo "-- fastapi rule: the SQL sink is a query built from parts (issue 9)"
+cr=".opengrep/rules/custom/fastapi-security.yaml"; canary="tests/security-canary/python/fastapi_app.py"
+flagged() { opengrep scan --config "$cr" --quiet --json "$1" 2>/dev/null | jq -r '.results[].start.line' | sort -n | tr '\n' ' '; }
+planted() { grep -n '# V:' "$1" | cut -d: -f1 | sort -n | tr '\n' ' '; }
+expect "fastapi rule: the findings on the canary are exactly the planted V: lines" 0 test "$(flagged "$canary")" = "$(planted "$canary")"
+expect_out "fastapi rule: the canary plants the SQL injection" "V:SQLI" grep -n "V:SQLI" "$canary"
+mkdir -p "$work/sql"
+cat > "$work/sql/unsafe.py" <<'EOF2'
+from fastapi import FastAPI
+from sqlalchemy import text
+api = FastAPI()
+@api.get("/1")
+def a(n: str, s): return s.execute(f"SELECT {n}")  # V:fstring
+@api.get("/2")
+def b(n: str, s): return s.execute("SELECT " + n)  # V:plus
+@api.get("/3")
+def c(n: str, s): return s.execute("SELECT %s" % n)  # V:percent
+@api.get("/4")
+def d(n: str, s): return s.execute("SELECT {}".format(n))  # V:format
+@api.get("/5")
+def e(n: str, s): return s.execute(text(f"SELECT {n}"))  # V:text
+@api.get("/6")
+def f(n: str, repo): return repo.db.execute(text("SELECT " + n))  # V:receiver
+@api.get("/7")
+def g(n: str, s):
+    q = f"SELECT {n}"
+    return s.execute(q)  # V:variable
+EOF2
+cat > "$work/sql/safe.py" <<'EOF2'
+from fastapi import FastAPI
+from sqlalchemy import select, text
+api = FastAPI()
+@api.get("/1")
+def a(run_id: str, pipeline): return pipeline.execute(run_id, 1)
+@api.get("/2")
+def b(n: str, s): return s.execute(text("SELECT x WHERE id = :id"), {"id": n})
+@api.get("/3")
+def c(n: str, s): return s.execute("SELECT x WHERE id = ?", (n,))
+@api.get("/4")
+def d(n: str, s): return s.execute(select(Item).where(Item.id == n))
+@api.get("/5")
+def e(n: str, repo): return repo.db.execute(n)
+EOF2
+expect "fastapi rule: every built-query form is found (7 forms, receivers included)" 0 test "$(flagged "$work/sql/unsafe.py")" = "$(planted "$work/sql/unsafe.py")"
+expect_out "fastapi rule: ... 7 findings" "^7$" bash -c "opengrep scan --config $cr --quiet --json $work/sql/unsafe.py 2>/dev/null | jq '.results | length'"
+expect "fastapi rule: pipeline.execute, parameterised queries and ORM statements are not found" 0 test -z "$(flagged "$work/sql/safe.py")"
+expect "fastapi rule: opengrep --error fails on the unsafe file" 1 opengrep scan --config "$cr" --quiet --error "$work/sql/unsafe.py"
+expect "fastapi rule: opengrep --error passes on the safe file" 0 opengrep scan --config "$cr" --quiet --error "$work/sql/safe.py"
+expect "fastapi rule: the stacks/ copy equals the template rule" 0 diff "$cr" "$here/stacks/python/rules/fastapi-security.yaml"
+expect "fastapi rule: the stacks/ copy of the canary equals the template canary" 0 diff "$canary" "$here/stacks/python/canary/fastapi_app.py"
+rm -rf "$work/sql"
+
+echo "-- scripts/setup without the lockfile (issue 12)"
+# The tools come from PATH (the pinned ones of this repository): no download of the binaries here.
+printf '#!/usr/bin/env bash\nexit 0\n' > scripts/install-tools
+mv uv.lock "$work/uv.lock.bak"
+expect "setup: a Python project without uv.lock exits 0" 0 scripts/setup
+expect_out "setup: ... and warns with the command and the gate" "no uv.lock.*uv lock.*lockfiles. gate fails" scripts/setup
+expect "setup: scripts/check deps still fails without the lockfile" 1 scripts/check deps
+expect_out "setup: ... and names the manifest" "no lockfile: pyproject.toml" scripts/check deps
+mv "$work/uv.lock.bak" uv.lock
+expect "setup: with uv.lock the install runs and exits 0" 0 scripts/setup
+printf 'INSTALL_CMD="exit 7"\n' >> project.config
+expect "setup: another INSTALL_CMD failure still fails setup (its exit code)" 7 scripts/setup
+mv uv.lock "$work/uv.lock.bak"
+expect "setup: a failing INSTALL_CMD without the lockfile is skipped, not run" 0 scripts/setup
+mv "$work/uv.lock.bak" uv.lock
+git checkout -q check.config src pyproject.toml project.config scripts
 )
 
 
@@ -471,6 +878,50 @@ rm -rf "$rr" "$work/rr-work"
 
 echo "== hooks cases (jq, python3 and sed parsers)"
 (cd py && expect_out "hooks: all parsers" "PASS hooks \([0-9]+ cases x 3 parsers: sed python jq\)" scripts/check hooks)
+
+echo "== line endings: a checkout with core.autocrlf=true (the Git for Windows default) keeps LF (issue 28)"
+# git ls-files --eol prints w/lf or w/crlf for the working tree (grep on Windows hides a CR).
+weol() { git -C "$1" ls-files --eol -- "$2" | awk '{print $2}'; }
+rm -rf eol-attr eol-noattr none-noattr
+expect "eol: a new project has .gitattributes with eol=lf" 0 grep -qx '\* text=auto eol=lf' none/.gitattributes
+G -c core.autocrlf=true clone -q "$work/none" eol-attr
+for f in scripts/check tests/hooks/cases.tsv check.config .claude/hooks/git-policy.sh; do
+    expect "eol: autocrlf=true clone: $f is LF" 0 test "$(weol eol-attr "$f")" = w/lf
+done
+expect_out "eol: autocrlf=true clone: scripts/check hooks passes with every parser" "PASS hooks \([0-9]+ cases x 3 parsers" bash -c 'cd eol-attr && scripts/check hooks'
+# The failing case: without .gitattributes the same clone has CRLF files.
+cp -r none none-noattr
+(cd none-noattr && git rm -q .gitattributes && G commit -q --no-verify -m "chore: no attributes")
+G -c core.autocrlf=true clone -q "$work/none-noattr" eol-noattr
+expect "eol: autocrlf=true clone without .gitattributes: tests/hooks/cases.tsv is CRLF" 0 test "$(weol eol-noattr tests/hooks/cases.tsv)" = w/crlf
+# A case file that an editor saved with CRLF: the CR is not part of the command (python's json
+# rejects a raw CR, so without the strip the correct case reads as allowed and fails).
+(
+cd eol-attr || exit 1
+printf '2\tclaude/x\tbash\tgit tag v9\r\n' > tests/hooks/project-cases.tsv
+expect_out "eol: a CRLF project case passes with every parser" "PASS hooks \([0-9]+ cases x 3 parsers" scripts/check hooks
+printf '0\tclaude/x\tbash\tgit tag v9\r\n' > tests/hooks/project-cases.tsv
+expect "eol: a wrong CRLF project case fails" 1 scripts/check hooks
+rm -f tests/hooks/project-cases.tsv
+)
+# jq.exe on Windows ends every output line with CRLF ($crjq: the stub from the repo-settings section).
+expect_out "eol: a jq that writes CRLF: scripts/check hooks passes with the jq parser" "PASS hooks \([0-9]+ cases x [0-9] parsers: [a-z ]*jq" env PATH="$crjq:$PATH" bash -c 'cd none && scripts/check hooks'
+# The python parser writes no CR before its newline (Windows text mode adds one unless told not to).
+expect "eol: the python parser prints a path without CR" 0 bash -c 'source none/.claude/hooks/parse-input.sh; input="{\"tool_input\":{\"file_path\":\"/p/README.md\"}}"; [[ "$(HOOK_PARSER=python hook_paths | od -An -c | tr -d " \n")" == "/p/README.md\\n" ]]'
+rm -rf eol-attr eol-noattr none-noattr
+
+echo "== hooks cases render per AI level: all 16 combinations of the four levels"
+for fl in ai-assist agentic; do for bl in ai-assist agentic; do for rl in ai-assist agentic; do for ul in ai-assist agentic; do
+    d="lv-$fl-$bl-$rl-$ul"
+    uvx --from copier==9.7.1 copier copy --trust --defaults --skip-tasks --vcs-ref HEAD "$here" "$d" \
+        --data project_name=T --data issue_key=TST --data stack=none --data platform=github \
+        --data feature_level="$fl" --data bug_level="$bl" --data release_level="$rl" --data update_level="$ul" >/dev/null 2>&1
+    commit_all "$d" >/dev/null 2>&1
+    (cd "$d" && expect_out "levels $fl/$bl/$rl/$ul: scripts/check hooks passes" "PASS hooks" scripts/check hooks)
+done; done; done; done
+# the failing case: a row that assumes the other level is red
+(cd lv-agentic-agentic-agentic-agentic && printf '2\tdev\tbash\tgit switch -c feat/APP-9-x\n' >> tests/hooks/project-cases.tsv \
+    && expect "levels: a case that assumes ai-assist fails on an agentic project" 1 scripts/check hooks)
 
 echo "== verify-package (network)"
 v="$here/template/scripts/verify-package"
