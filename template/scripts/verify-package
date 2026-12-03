@@ -16,7 +16,7 @@ jq() { command jq "$@" | sed 's/\r$//'; }
 
 eco="${1:-}" name="${2:-}" want="${3:-}"
 [[ -n "$eco" && -n "$name" ]] || { sed -n '3,12p' "$0"; exit 2; }
-command -v curl >/dev/null && command -v jq >/dev/null || { echo "verify-package needs curl and jq." >&2; exit 2; }
+command -v curl >/dev/null && type -P jq >/dev/null || { echo "verify-package needs curl and jq." >&2; exit 2; }
 [[ "$name" =~ ^[A-Za-z0-9@][A-Za-z0-9._/@-]*$ ]] || { echo "Not a package name: $name" >&2; exit 2; }
 [[ -z "$want" || "$want" =~ ^[A-Za-z0-9][A-Za-z0-9.+_-]*$ ]] || { echo "Not a version: $want" >&2; exit 2; }
 

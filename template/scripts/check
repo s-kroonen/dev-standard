@@ -50,6 +50,7 @@
 # shellcheck disable=SC2034
 set -uo pipefail
 # jq.exe on Windows ends each output line with CRLF: drop the CR (pipefail keeps jq's exit code).
+# A test for the jq binary uses `type -P jq` (`command -v` also finds this function).
 jq() { command jq "$@" | sed 's/\r$//'; }
 
 ROOT="$(git rev-parse --show-toplevel 2>/dev/null || pwd)"
@@ -615,7 +616,7 @@ malicious_packages() {
     esac
     rm -f "$err"
     local skip_re='(^|/)(tests/(security|quality)-canary|spikes)/'
-    if command -v jq >/dev/null 2>&1; then
+    if type -P jq >/dev/null 2>&1; then
         ids="$(jq -r --arg ex "$skip_re" '.results[]? | select(.source.path | test($ex) | not) | .source.path as $p | .packages[]? | .package as $k | .vulnerabilities[]? | select(.id | startswith("MAL-")) | "\(.id) \($k.ecosystem)/\($k.name)@\($k.version) (\($p))"' "$out" 2>/dev/null | sort -u)"
     elif command -v python3 >/dev/null 2>&1; then
         ids="$(python3 - "$out" "$skip_re" <<'PY' 2>/dev/null
@@ -1051,7 +1052,8 @@ hooks() {
     # Every case runs with every input parser that is available (jq, python3, grep/sed).
     local parsers=(sed) parser
     command -v python3 >/dev/null 2>&1 && python3 -I -c 'import json' >/dev/null 2>&1 && parsers+=(python)
-    command -v jq >/dev/null 2>&1 && parsers+=(jq)
+    # type -P: the jq binary the hooks call, not the wrapper function at the top of this script.
+    type -P jq >/dev/null 2>&1 && parsers+=(jq)
     local want branch kind arg input got bad=() n=0
     cd "$work" || return
     for parser in "${parsers[@]}"; do

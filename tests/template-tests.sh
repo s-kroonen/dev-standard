@@ -311,6 +311,12 @@ expect "repo-settings: verify passes with the rule live" 0 env GH_REPO=o/r STUB_
 expect_out "repo-settings: verify names a missing signature rule" "rule missing: required_signatures" env GH_REPO=o/r STUB_RULESET="$work/ruleset-unsigned.json" PATH="$ghstub:$PATH" scripts/repo-settings verify
 expect "repo-settings: verify fails without the rule" 1 env GH_REPO=o/r STUB_RULESET="$work/ruleset-unsigned.json" PATH="$ghstub:$PATH" scripts/repo-settings verify
 expect "repo-settings: verify passes without the rule when it is switched off" 0 env GH_REPO=o/r REQUIRE_SIGNED_COMMITS=false STUB_RULESET="$work/ruleset-unsigned.json" PATH="$ghstub:$PATH" scripts/repo-settings verify
+# The scripts that wrap jq in a function test for the binary with `type -P`: `command -v jq` also
+# finds the function, so a machine without jq would read as one with jq.
+for s in scripts/check scripts/repo-settings scripts/verify-package; do
+    expect "jq wrapper: $s defines jq()" 0 grep -q '^jq() { command jq' "$s"
+    expect "jq wrapper: $s does not test for jq with command -v" 1 grep -q 'command -v jq' "$s"
+done
 # jq.exe on Windows writes CRLF: verify still compares clean values.
 expect "repo-settings: verify passes with a jq that writes CRLF" 0 env GH_REPO=o/r STUB_RULESET="$work/ruleset-signed.json" PATH="$crjq:$ghstub:$PATH" scripts/repo-settings verify
 expect "workflow.md: the release tag is signed" 0 grep -qF 'git tag -s v<x.y.z>' docs/process/workflow.md
