@@ -186,6 +186,45 @@ jobs:
           echo "::error::This PR changes guardrail files. A maintainer reviews them and adds the label 'guardrail-change'."
           exit 1
 
+
+  windows:
+    # Git Bash on a Windows runner: scripts/setup installs the pinned Windows builds with their
+    # checksums and the git hooks, then the secret scans run natively. GitHub's Windows runners
+    # have no Linux containers, so the Docker fallback from Git Bash is a manual check
+    # (docs/process/tools.md); tests/template-tests.sh covers it with stubs.
+    runs-on: windows-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+      - name: Generate the project
+        run: |
+          uvx --from copier==9.7.1 copier copy --trust --defaults --skip-tasks --vcs-ref HEAD . "$RUNNER_TEMP/p" \
+            --data project_name=P --data issue_key=TST --data stack=none
+          cd "$RUNNER_TEMP/p"
+          git init -q -b dev
+          git add -A
+          git -c user.name=ci -c user.email=ci@example.org commit -q --no-verify -m "chore: init"
+      - name: scripts/setup installs the Windows builds and the git hooks
+        working-directory: ${{ runner.temp }}/p
+        run: |
+          scripts/setup
+          for t in gitleaks trivy osv-scanner opengrep vale lefthook; do
+            test -f ".tools/bin/$t.exe" || { echo "::error::$t.exe is not installed"; exit 1; }
+          done
+          grep -qs lefthook .git/hooks/commit-msg || { echo "::error::the git hooks are not installed"; exit 1; }
+      - name: The scanners run natively
+        working-directory: ${{ runner.temp }}/p
+        run: |
+          scripts/check secrets
+          scripts/check fast
+
   repo-settings:
     # Weekly: are the branch rules still in place? Non-blocking (reading rulesets can need admin rights).
     if: github.event_name == 'schedule'
@@ -203,7 +242,7 @@ jobs:
   # The one required status check. Skipped jobs count as passed; failed or cancelled ones do not.
   result:
     if: always()
-    needs: [lint, render, template-tests, update-test, pr-rules]
+    needs: [lint, render, template-tests, update-test, pr-rules, windows]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

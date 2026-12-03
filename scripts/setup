@@ -4,7 +4,7 @@
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
 # Every pinned tool: the checks of this repository and the scanners that tests/*.sh run in generated projects.
-if [[ "$(uname -s)-$(uname -m)" == "Linux-x86_64" ]]; then scripts/install-tools; fi
+case "$(uname -s)-$(uname -m)" in Linux-x86_64|MINGW64_NT-*-x86_64|MSYS_NT-*-x86_64) scripts/install-tools ;; esac
 export PATH="$PWD/.tools/bin:$PATH"
 if command -v lefthook >/dev/null 2>&1; then lefthook install
 else echo "WARNING: lefthook not found, git hooks NOT installed (macOS: brew install lefthook; Windows: winget install evilmartians.lefthook)." >&2; fi
