@@ -64,6 +64,10 @@ each breaking change ships a Copier migration or an upgrade note.
   an Edit-tool change to a guardrail file whose pattern ends in `$` (`check.config`, `AGENTS.md`)
   passed when `jq` was missing. The `hooks` stage strips a CR from each case of a CRLF case file
   (issue 28).
+- `jq.exe` on Windows ends each output line with CRLF. With jq installed, the hooks read a path
+  as `check.config\r`, and the same guardrails let an Edit-tool change pass. The jq output of the
+  hooks loses the CR; `scripts/check`, `scripts/repo-settings` and `scripts/verify-package` wrap
+  jq the same way (STD-98).
 
 ### Added
 
@@ -74,6 +78,11 @@ each breaking change ships a Copier migration or an upgrade note.
   scanners run natively and which through Docker (issue 28).
 - `docs/process/tools.md`: which tool runs where, how `scripts/setup` decides, the requirements per
   platform and the meaning of each "could not run" message (issue 28).
+- Signed commits on `main` and `dev`: `scripts/repo-settings` adds the ruleset rule
+  `required_signatures` (`REQUIRE_SIGNED_COMMITS=true` by default, `false` leaves it out), and
+  `verify` reports it when it is missing. GitHub signs the squash and merge commits it creates. The
+  generated `docs/process/workflow.md` explains the SSH signing set-up in a new section, "Signed
+  commits and tags", and the release step tags with `git tag -s` (STD-98).
 
 ### Documentation
 
@@ -98,6 +107,11 @@ each breaking change ships a Copier migration or an upgrade note.
   resolves one conflict and keeps the `eol=lf` line. A Windows checkout keeps its CRLF files until
   git writes them again: on a clean tree, `git rm -rq --cached . && git reset -q --hard` once.
   `git add --renormalize .` then shows any file that was committed with CRLF.
+- `scripts/repo-settings apply` requires signed commits on `main` and `dev`. Before running it,
+  each person who pushes or merges sets up commit signing. The key goes on GitHub as a signing key
+  (`docs/process/workflow.md`, "Signed commits and tags"). GitHub then refuses a merge commit of a
+  PR with an unsigned commit; a squash merge passes. A project that does not want the rule
+  runs `REQUIRE_SIGNED_COMMITS=false scripts/repo-settings apply`.
 
 ## v0.3.0
 

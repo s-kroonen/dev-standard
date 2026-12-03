@@ -125,7 +125,26 @@ character. The same `\r` reaches every script that reads a project file line by 
    without `.gitattributes` has CRLF. A `project-cases.tsv` with CRLF passes with a correct case
    and fails with a wrong one, under every parser.
 
-## G. Finish
+## G. Signed commits and tags; jq on Windows (STD-98)
+
+Commits signed with an SSH key read "unverified" on GitHub (`unknown_key`) while the key is known
+only as an authentication key, and `git tag -a` makes an unsigned tag.
+
+1. `scripts/repo-settings` adds the rule `required_signatures` to the ruleset on `main` and `dev`
+   (`REQUIRE_SIGNED_COMMITS=true` by default); `verify` reports a missing rule. GitLab: a Premium
+   push rule, not set.
+2. `docs/process/workflow.md`: section "Signed commits and tags" (SSH signing set-up, the key as a
+   GitHub signing key, `gpg.ssh.allowedSignersFile`); the release step tags with `git tag -s`.
+   `docs/releasing.md`: the flow of this repository (a PR into `main`, then a signed tag on
+   `main`).
+3. Found on the way: `jq.exe` on Windows ends each output line with CRLF. `parse-input.sh` prefers
+   jq, so with jq installed the hooks read `check.config\r` and the guardrails whose pattern ends in
+   `$` do not block an Edit-tool change. The jq output of the hooks loses the CR (`sed 's/\r$//'`);
+   `scripts/check`, `repo-settings` and `verify-package` wrap jq the same way.
+4. Tests: `plan` with and without the rule; `verify` against a stub `gh` with and without the
+   rule; a stub jq that writes CRLF passes the hook cases with the jq parser and `verify`.
+
+## H. Finish
 
 - `scripts/lint`, `scripts/check docs`, `tests/template-tests.sh`, `tests/update-tests.sh` with
   `CI=true GITHUB_HEAD_REF=ccr-x GITHUB_BASE_REF=main` exported; zizmor and actionlint on the

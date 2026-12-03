@@ -268,6 +268,54 @@ expect "after-update: the scripts are executable" 0 test -x scripts/post-update
 )
 rm -rf "$tc"
 
+echo "== repo-settings: signed commits on main and dev (stub gh)"
+# jq.exe on Windows ends every output line with CRLF: a stub jq that does the same (also used by
+# the line-endings section). REAL_JQ is the jq it wraps.
+crjq="$work/crjq"; rm -rf "$crjq"; mkdir -p "$crjq"
+cat > "$crjq/jq" <<'STUB'
+#!/usr/bin/env bash
+set -o pipefail
+"$REAL_JQ" "$@" | sed 's/\r$//; s/$/\r/'
+STUB
+chmod +x "$crjq/jq"
+REAL_JQ="$(command -v jq)"; export REAL_JQ
+# od shows the CR on every platform (grep on Windows reads in text mode and hides it).
+expect "eol: the stub jq writes CRLF" 0 bash -c 'PATH="$0:$PATH" jq -r .a <<<"{\"a\":1}" | od -An -c | grep -qF "\r"' "$crjq"
+ghstub="$work/ghstub"; rm -rf "$ghstub"; mkdir -p "$ghstub"
+# A gh that answers the three API reads of `verify` for the repository o/r; $STUB_RULESET is the live ruleset.
+cat > "$ghstub/gh" <<'STUB'
+#!/usr/bin/env bash
+[[ "$1" == api ]] || exit 1
+ep="$2"; shift 2; f=""
+[[ "${1:-}" == --jq ]] && f="$2"
+case "$ep" in
+    repos/o/r/rulesets) j='[{"id": 7, "name": "dev-standard"}]' ;;
+    repos/o/r/rulesets/7) j="$(cat "$STUB_RULESET")" ;;
+    repos/o/r) j='{"squash_merge_commit_title": "PR_TITLE"}' ;;
+    *) exit 1 ;;
+esac
+# gh --jq uses a built-in jq that writes LF on every platform.
+if [[ -n "$f" ]]; then "${REAL_JQ:-jq}" -r "$f" <<<"$j" | tr -d '\r'; else printf '%s\n' "$j"; fi
+STUB
+chmod +x "$ghstub/gh"
+printf '%s\n' '{"enforcement": "active", "bypass_actors": [], "rules": [{"type": "deletion"}, {"type": "non_fast_forward"},
+  {"type": "pull_request"}, {"type": "required_status_checks", "parameters": {"required_status_checks": [{"context": "result"}, {"context": "guardrails"}]}},
+  {"type": "required_signatures"}]}' > "$work/ruleset-signed.json"
+jq '.rules |= map(select(.type != "required_signatures"))' "$work/ruleset-signed.json" > "$work/ruleset-unsigned.json"
+(
+cd none || exit 1
+expect "repo-settings: plan renders" 0 env GH_REPO=o/r scripts/repo-settings plan
+expect "repo-settings: plan requires signed commits" 0 bash -c 'GH_REPO=o/r scripts/repo-settings plan | grep -q "\"required_signatures\""'
+expect "repo-settings: REQUIRE_SIGNED_COMMITS=false leaves the rule out" 1 bash -c 'GH_REPO=o/r REQUIRE_SIGNED_COMMITS=false scripts/repo-settings plan | grep -q "\"required_signatures\""'
+expect "repo-settings: verify passes with the rule live" 0 env GH_REPO=o/r STUB_RULESET="$work/ruleset-signed.json" PATH="$ghstub:$PATH" scripts/repo-settings verify
+expect_out "repo-settings: verify names a missing signature rule" "rule missing: required_signatures" env GH_REPO=o/r STUB_RULESET="$work/ruleset-unsigned.json" PATH="$ghstub:$PATH" scripts/repo-settings verify
+expect "repo-settings: verify fails without the rule" 1 env GH_REPO=o/r STUB_RULESET="$work/ruleset-unsigned.json" PATH="$ghstub:$PATH" scripts/repo-settings verify
+expect "repo-settings: verify passes without the rule when it is switched off" 0 env GH_REPO=o/r REQUIRE_SIGNED_COMMITS=false STUB_RULESET="$work/ruleset-unsigned.json" PATH="$ghstub:$PATH" scripts/repo-settings verify
+# jq.exe on Windows writes CRLF: verify still compares clean values.
+expect "repo-settings: verify passes with a jq that writes CRLF" 0 env GH_REPO=o/r STUB_RULESET="$work/ruleset-signed.json" PATH="$crjq:$ghstub:$PATH" scripts/repo-settings verify
+expect "workflow.md: the release tag is signed" 0 grep -qF 'git tag -s v<x.y.z>' docs/process/workflow.md
+)
+
 echo "== first commit of a new repository (issue 6) and the README order of the first push (issue 7)"
 gen first none
 (
@@ -850,6 +898,8 @@ printf '0\tclaude/x\tbash\tgit tag v9\r\n' > tests/hooks/project-cases.tsv
 expect "eol: a wrong CRLF project case fails" 1 scripts/check hooks
 rm -f tests/hooks/project-cases.tsv
 )
+# jq.exe on Windows ends every output line with CRLF ($crjq: the stub from the repo-settings section).
+expect_out "eol: a jq that writes CRLF: scripts/check hooks passes with the jq parser" "PASS hooks \([0-9]+ cases x [0-9] parsers: [a-z ]*jq" env PATH="$crjq:$PATH" bash -c 'cd none && scripts/check hooks'
 # The python parser writes no CR before its newline (Windows text mode adds one unless told not to).
 expect "eol: the python parser prints a path without CR" 0 bash -c 'source none/.claude/hooks/parse-input.sh; input="{\"tool_input\":{\"file_path\":\"/p/README.md\"}}"; [[ "$(HOOK_PARSER=python hook_paths | od -An -c | tr -d " \n")" == "/p/README.md\\n" ]]'
 rm -rf eol-attr eol-noattr none-noattr

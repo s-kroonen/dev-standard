@@ -19,7 +19,8 @@ _hook_unescape() {   # JSON string body on stdin -> text (sed parser only)
 
 hook_command() {
     case "$(_hook_parser)" in
-        jq)     printf '%s' "$input" | jq -r '.tool_input.command // empty' 2>/dev/null ;;
+        # jq.exe on Windows ends each output line with CRLF: drop the CR.
+        jq)     printf '%s' "$input" | jq -r '.tool_input.command // empty' 2>/dev/null | sed 's/\r$//' ;;
         python) printf '%s' "$input" | python3 -I -c 'import json, sys
 sys.stdout.reconfigure(newline="\n")  # Windows: no CR before each newline
 try:
@@ -34,7 +35,7 @@ except Exception:
 
 hook_paths() {
     case "$(_hook_parser)" in
-        jq)     printf '%s' "$input" | jq -r '.tool_input | (.file_path, .notebook_path) | select(. != null and . != "")' 2>/dev/null ;;
+        jq)     printf '%s' "$input" | jq -r '.tool_input | (.file_path, .notebook_path) | select(. != null and . != "")' 2>/dev/null | sed 's/\r$//' ;;
         python) printf '%s' "$input" | python3 -I -c 'import json, sys
 sys.stdout.reconfigure(newline="\n")  # Windows: no CR before each newline, or a path ends in \r
 try:

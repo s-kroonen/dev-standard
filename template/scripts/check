@@ -49,6 +49,8 @@
 # STOP_STAGES, FORMAT_FILE_CMD and LINT_FILE_CMD are read by the hooks, not here.
 # shellcheck disable=SC2034
 set -uo pipefail
+# jq.exe on Windows ends each output line with CRLF: drop the CR (pipefail keeps jq's exit code).
+jq() { command jq "$@" | sed 's/\r$//'; }
 
 ROOT="$(git rev-parse --show-toplevel 2>/dev/null || pwd)"
 cd "$ROOT" || exit 1
