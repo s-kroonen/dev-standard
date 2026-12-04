@@ -21,6 +21,17 @@ each breaking change ships a Copier migration or an upgrade note.
   `set -a`. `LEFTHOOK_QUIET`, `LEFTHOOK_VERBOSE` and `LEFTHOOK_OUTPUT` pass. `git -c "core.hookspath=..."`
   (quoted or in another case) is blocked like `-c core.hooksPath` (issue 16).
 
+- `.claude/hooks/protect-paths.sh` reads a shell command as the shell does, so a read does not
+  count as a write: `sed -n 1,60p scripts/repo-settings` (the old pattern took `-settings` for
+  `-i`), and a redirect to a scratch file next to a command that names a guardrail path. A redirect,
+  `tee`, `cp` (last path or `-t`), `mv`, `rm`, `truncate`, `chmod`, `ln`, `install`, `dd of=`,
+  `sed -i` and `git checkout|restore|rm|mv|apply|stash|reset` count when their target is a guardrail
+  path, also with `./`, `..` and a variable that the command sets to one. Shells and interpreters
+  with `-c`/`-e`, `eval`, `xargs`, `env`, `sudo` and `awk` keep the text rule. `git-policy.sh` lets
+  `git config --get`, `--get-all`, `--get-regexp`, `--list`, `--show-origin` and `--show-scope` pass.
+  Text inside quotes still counts (issue 4; by design for `bash -c` and `python3 -c`): issue and PR
+  text goes through `--body-file`.
+
 ### Upgrade notes
 
 - Projects on v0.4.0 or older run the script that the update replaces: start it from a copy for

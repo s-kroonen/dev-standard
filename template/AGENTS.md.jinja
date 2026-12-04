@@ -95,6 +95,11 @@ scripts/update-standard <{{ issue_key }}-n> [--to vX.Y.Z]   # new version of the
 scripts/check standard-version   # is a newer version of the standard out? prints its upgrade notes (never blocks)
 ```
 
+The Claude Code hooks read each shell command as the shell does: a redirect to a file outside the
+project, `sed -n` and `git config --get` pass. Text inside quotes still counts, because `bash -c` and
+`python3 -c` run it. Issue, PR and MR text therefore goes through `--body-file` (or `gh api -F body=@file`),
+not through a heredoc inside the command.
+
 Files are of three kinds ([`docs/process/updating.md`](docs/process/updating.md)): **standard files** (scripts,
 hooks, workflows, `check.config`) are replaced by every update and never edited here; **project
 files** (`README.md`, `project.config`, `TODO.md`, `docs/product/`, ...) are never touched by an

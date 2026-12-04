@@ -26,6 +26,13 @@ source "$(dirname "${BASH_SOURCE[0]}")/parse-input.sh" || { echo "Blocked: .clau
 cmd="$(hook_command)"
 [[ -z "$cmd" ]] && exit 0
 
+# `git config --get ...` and the other read forms change nothing: their text is not a command.
+hook_drop_config_reads "$cmd"
+if (( HOOK_DROPPED )); then
+    cmd="$HOOK_REST"
+    [[ -z "${cmd//[[:space:];]/}" ]] && exit 0
+fi
+
 AGENT_BRANCHES='^({{ agentic | join('|') }})/|^claude/|^ccr-{% if update_level == 'agentic' %}|^chore/[A-Za-z0-9]+-[0-9]+-update-dev-standard${% endif %}'
 root="${CLAUDE_PROJECT_DIR:-$(git rev-parse --show-toplevel 2>/dev/null || pwd)}"
 branch="$(git -C "$root" rev-parse --abbrev-ref HEAD 2>/dev/null || echo '')"

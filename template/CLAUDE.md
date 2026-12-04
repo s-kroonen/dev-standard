@@ -6,7 +6,11 @@
 - `.claude/hooks/git-policy.sh` enforces the git rules per work type (AGENTS.md section 2): commits
   and pushes only on agentic branches; never merge, rebase, tag or force-push. A blocked command is
   the rule working: no other route around it.
-- `.claude/hooks/protect-paths.sh` blocks edits to guardrail files (`.guardrails`).
+- `.claude/hooks/protect-paths.sh` blocks edits to guardrail files (`.guardrails`). It reads each shell
+  command for what it writes: redirects, `tee`, `cp`, `mv`, `rm`, `sed -i` and the like count when
+  their target is a guardrail path; reading one, or writing a scratch file elsewhere, passes. Text
+  inside quotes still counts (`bash -c`, `python3 -c` run it): pass issue and PR text with
+  `--body-file`, not a heredoc in the command.
 - The `Stop` hook runs the checks when a turn ends with changed files. Fix what it reports; after 3
   failed runs, stop and say so in the handover.
 - In a cloud session, the `SessionStart` hook runs `scripts/setup`.
