@@ -1,4 +1,4 @@
-# shellcheck shell=bash disable=SC2154
+# shellcheck shell=bash disable=SC2154,SC2034
 # Sourced by the Claude Code hooks (not run by itself). The caller sets $input to the hook's JSON.
 #   hook_command   the shell command of a Bash tool call (tool_input.command)
 #   hook_paths     the file paths of an edit tool call (file_path, notebook_path), one per line
@@ -224,4 +224,70 @@ hook_drop_config_reads() {
     (( HOOK_DROPPED )) || return 0
     HOOK_REST=""
     for i in "${kept[@]}"; do HOOK_REST+="$i ; "; done
+}
+
+# hook_gh_api_write <command>  returns 0 and sets HOOK_WHY when a `gh api` call writes to an endpoint
+# that carries a rule of the standard: merges, labels, releases, refs and tags, file contents, reviews,
+# rulesets, branch protection, secrets, environments, collaborators, webhooks. A call writes when its
+# method is PUT, POST, PATCH or DELETE, or when it has a field (-f, -F, --field, --raw-field, --input)
+# and no -X GET: gh sends a request with fields as POST. Reads, and writes elsewhere (creating an
+# issue, a PR or a comment), pass. GraphQL mutations of the same class are read from the text.
+hook_gh_api_write() {
+    local segs=() sub=() i j n w method="" fields=0 endpoint="" names=() v
+    local endpoints='(^|/)pulls/[^/]+/merge(/|$)|(^|/)merges(/|$)|(^|/)labels(/|$)|(^|/)issues/[^/]+/labels(/|$)|(^|/)releases(/|$)|(^|/)git/(refs|tags)(/|$)|(^|/)contents/|(^|/)pulls/[^/]+/reviews(/|$)|(^|/)rulesets(/|$)|(^|/)branches/.+/protection(/|$)|(^|/)actions/secrets(/|$)|(^|/)environments(/|$)|(^|/)collaborators(/|$)|(^|/)hooks(/|$)'
+    local mutations='(mergePullRequest|enablePullRequestAutoMerge|addLabelsToLabelable|removeLabelsFromLabelable|createLabel|updateLabel|deleteLabel|createRef|updateRef|deleteRef|createCommitOnBranch|addPullRequestReview|submitPullRequestReview|createRelease|deleteRelease|createRuleset|updateRuleset)'
+    hook_split "$1"
+    segs=("${HOOK_SEGS[@]}"); sub=("${HOOK_SEG_SUB[@]}")
+    for i in "${!segs[@]}"; do
+        hook_words "${segs[i]}"
+        n="${#HOOK_WORDS[@]}"; j=0
+        while (( j < n )) && [[ "${HOOK_WORDS[j]}" == [A-Za-z_]*=* ]]; do j=$((j + 1)); done
+        # a shell with -c: the quoted text is a command line of its own
+        if [[ "${HOOK_WORDS[j]:-}" =~ ^(bash|sh|zsh|dash|ksh)$ ]]; then
+            for (( w = j + 1; w < n; w++ )); do
+                if [[ "${HOOK_WORDS[w]}" =~ ^-[A-Za-z]*c$ ]]; then
+                    v="${HOOK_WORDS[w+1]:-}"
+                    if [[ -n "$v" ]] && hook_gh_api_write "$v"; then return 0; fi
+                    break
+                fi
+            done
+            hook_words "${segs[i]}"
+            continue
+        fi
+        [[ "${HOOK_WORDS[j]:-}" == gh && "${HOOK_WORDS[j+1]:-}" == api ]] || continue
+        method=""; fields=0; endpoint=""; names=()
+        for (( j = j + 2; j < n; j++ )); do
+            w="${HOOK_WORDS[j]}"
+            case "$w" in
+                -X|--method) j=$((j + 1)); method="${HOOK_WORDS[j]:-}" ;;
+                --method=*) method="${w#*=}" ;;
+                -X?*) method="${w#-X}" ;;
+                -f|-F|--field|--raw-field) fields=1; j=$((j + 1)); v="${HOOK_WORDS[j]:-}"; names+=("${v%%=*}") ;;
+                --field=*|--raw-field=*) fields=1; v="${w#*=}"; names+=("${v%%=*}") ;;
+                -f?*|-F?*) fields=1; v="${w:2}"; names+=("${v%%=*}") ;;
+                --input) fields=1; j=$((j + 1)) ;;
+                --input=*) fields=1 ;;
+                -H|--header|-q|--jq|-t|--template|--hostname|--cache|-p|--preview) j=$((j + 1)) ;;
+                -*) ;;
+                *) [[ -n "$endpoint" ]] || endpoint="$w" ;;
+            esac
+        done
+        endpoint="${endpoint%%\?*}"
+        # graphql: a mutation of the protected class is a write whatever the endpoint rules say
+        if [[ "$endpoint" == graphql ]]; then
+            if [[ "${segs[i]}" =~ $mutations ]]; then HOOK_WHY="a GraphQL mutation (${BASH_REMATCH[1]})"; return 0; fi
+            continue
+        fi
+        method="${method^^}"
+        if [[ -z "$method" ]]; then (( fields )) && method=POST || method=GET; fi
+        [[ "$method" == PUT || "$method" == POST || "$method" == PATCH || "$method" == DELETE ]] || continue
+        if [[ "$endpoint" =~ $endpoints ]]; then HOOK_WHY="$method $endpoint"; return 0; fi
+        # labels set through the issue or pull request itself
+        if [[ "$endpoint" =~ (^|/)(issues|pulls)/[0-9]+$ ]]; then
+            for v in "${names[@]}"; do
+                if [[ "$v" == labels || "$v" == labels\[* ]]; then HOOK_WHY="$method $endpoint with the field $v (labels)"; return 0; fi
+            done
+        fi
+    done
+    return 1
 }

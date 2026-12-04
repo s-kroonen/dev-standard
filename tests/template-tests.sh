@@ -396,6 +396,9 @@ expect "commit-msg: a human Co-Authored-By trailer is accepted" 0 m $'feat(TST-3
 expect "commit-msg: a plain message is accepted" 0 m "feat(TST-4): add a thing"
 expect "pr-title: a watermark fails" 1 scripts/check pr-title "feat(TST-5): add a thing 🤖"
 echo "-- settings and hooks"
+expect "settings.json denies the merge, push, branch, review and label tools of GitHub MCP servers (any server name)" 0 jq -e '.permissions.deny as $d | (["merge_pull_request","push_files","create_or_update_file","delete_file","create_branch","pull_request_review_write","enable_pr_auto_merge","label_write"] | all(. as $t | $d | index("mcp__*__" + $t)))' .claude/settings.json
+expect "settings.json asks before issue_write and update_pull_request of GitHub MCP servers" 0 jq -e '.permissions.ask | (index("mcp__*__issue_write") and index("mcp__*__update_pull_request"))' .claude/settings.json
+expect "settings.json has no deny rule with parentheses on an mcp__ tool (Claude Code skips it)" 1 jq -e '.permissions | [.deny[], .ask[]] | any(startswith("mcp__") and contains("("))' .claude/settings.json
 expect "settings.json has the empty attribution" 0 jq -e '.attribution == {"commit": "", "pr": "", "sessionUrl": false}' .claude/settings.json
 expect "settings.json denies writes to .vale.ini and .vale" 0 jq -e '.sandbox.filesystem.denyWrite | (index("./.vale.ini") and index("./.vale"))' .claude/settings.json
 expect ".guardrails lists the Vale files" 0 grep -q '^\^\\.vale/' .guardrails

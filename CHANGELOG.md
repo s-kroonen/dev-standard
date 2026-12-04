@@ -42,6 +42,17 @@ each breaking change ships a Copier migration or an upgrade note.
 - `scripts/check hooks` replaces `{HOME}`, `{NAME}` and `{MEMORY}` in the path of an `edit` case, and
   runs every case with a throwaway home folder.
 
+- `.claude/settings.json` denies the GitHub MCP tools that merge, push, branch, approve or label, for
+  every server name: `mcp__*__merge_pull_request`, `push_files`, `create_or_update_file`,
+  `delete_file`, `create_branch`, `pull_request_review_write`, `enable_pr_auto_merge`, `label_write`,
+  `create_repository_ruleset`, `delete_repository` and `actions_run_trigger`; it asks before
+  `issue_write` and `update_pull_request`. `git-policy.sh` blocks `gh api` writes (a method of PUT,
+  POST, PATCH or DELETE, or a field without `-X GET`) to the endpoints for merges, labels, releases,
+  refs, tags, contents, reviews, rulesets, branch protection, secrets, environments, collaborators
+  and webhooks, and GraphQL mutations of the same kind. Reads, issues, PRs and comments pass.
+  `AGENTS.md` and the README say that connectors and MCP servers follow the shell rules and that a
+  check of who set a label needs a separate agent identity (issue 17).
+
 ### Added
 
 - `.claude/hooks/guardrail-watch.sh`: records the content hash and executable bit of every file that

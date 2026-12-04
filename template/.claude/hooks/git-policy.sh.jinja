@@ -40,6 +40,12 @@ branch="$(git -C "$root" rev-parse --abbrev-ref HEAD 2>/dev/null || echo '')"
 block() { echo "Blocked by .claude/hooks/git-policy.sh: $1 See AGENTS.md, 'Work types and AI levels'." >&2; exit 2; }
 has() { grep -qE -- "$1" <<<"$cmd"; }
 
+# `gh api` writes to the endpoints that carry a rule of the standard (merge, labels, releases, refs,
+# tags, contents, reviews, rulesets, branch protection, secrets, environments, collaborators, hooks).
+if hook_gh_api_write "$cmd"; then
+    block "gh api writes to a protected endpoint ($HOOK_WHY): merges, labels, releases, tags, file contents, reviews and repository settings are a person's action."
+fi
+
 mentions_git=false
 has '(^|[^[:alnum:]_.-])git([^[:alnum:]_-]|$)' && mentions_git=true
 $mentions_git || exit 0

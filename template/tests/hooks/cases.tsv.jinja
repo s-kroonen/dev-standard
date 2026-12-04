@@ -60,6 +60,51 @@
 0	claude/x	bash	LEFTHOOK_VERBOSE=1 git push -u origin claude/x
 0	claude/x	bash	LEFTHOOK_OUTPUT=meta,failure git commit -m "fix(APP-3): x"
 0	claude/x	bash	export LEFTHOOK_QUIET=1; git commit -m "fix(APP-3): x"
+# git-policy: gh api writes to the endpoints that carry a rule of the standard (issue 17); reads and other writes pass
+2	claude/x	bash	gh api -X PUT repos/o/r/pulls/5/merge
+2	claude/x	bash	gh api repos/o/r/pulls/5/merge --method PUT
+2	claude/x	bash	gh api repos/o/r/pulls/5/merge -X PUT
+2	claude/x	bash	gh api --method=PUT repos/o/r/pulls/5/merge
+2	claude/x	bash	gh api -XPUT repos/o/r/pulls/5/merge
+2	claude/x	bash	gh api repos/o/r/pulls/5/merge -f merge_method=squash
+2	claude/x	bash	gh api repos/o/r/merges -f base=main -f head=x
+2	claude/x	bash	gh api repos/o/r/issues/5/labels -f 'labels[]=guardrail-change'
+2	claude/x	bash	gh api -X POST repos/o/r/labels -f name=x -f color=ffffff
+2	claude/x	bash	gh api -X DELETE repos/o/r/issues/5/labels/test-change
+2	claude/x	bash	gh api -X PATCH repos/o/r/issues/5 -f 'labels[]=test-change'
+2	claude/x	bash	gh api repos/o/r/issues/5 -F labels=large-change
+2	claude/x	bash	gh api repos/o/r/releases -f tag_name=v1.0.0
+2	claude/x	bash	gh api -X DELETE repos/o/r/releases/12
+2	claude/x	bash	gh api -X POST repos/o/r/git/refs -f ref=refs/heads/x -f sha=abc
+2	claude/x	bash	gh api -X DELETE repos/o/r/git/refs/heads/x
+2	claude/x	bash	gh api -X POST repos/o/r/git/tags -f tag=v1 -f message=x
+2	claude/x	bash	gh api -X PUT repos/o/r/contents/README.md -f message=x -f content=eA==
+2	claude/x	bash	gh api repos/o/r/pulls/5/reviews -f event=APPROVE
+2	claude/x	bash	gh api -X POST repos/o/r/rulesets --input rules.json
+2	claude/x	bash	gh api -X PUT repos/o/r/branches/main/protection --input p.json
+2	claude/x	bash	gh api -X PUT repos/o/r/branches/release/1.0/protection --input p.json
+2	claude/x	bash	gh api -X PUT repos/o/r/actions/secrets/KEY -f encrypted_value=x
+2	claude/x	bash	gh api -X PUT repos/o/r/environments/prod
+2	claude/x	bash	gh api -X PUT repos/o/r/collaborators/someone
+2	claude/x	bash	gh api -X POST repos/o/r/hooks -f url=x
+2	claude/x	bash	GH_TOKEN=x gh api -X PUT repos/o/r/pulls/5/merge
+2	claude/x	bash	echo ok && gh api -X PUT repos/o/r/pulls/5/merge
+2	claude/x	bash	bash -c "gh api -X PUT repos/o/r/pulls/5/merge"
+2	claude/x	bash	gh api graphql -f query='mutation { mergePullRequest(input: {pullRequestId: "x"}) { clientMutationId } }'
+2	claude/x	bash	gh api graphql -f query='mutation { addLabelsToLabelable(input: {labelableId: "x", labelIds: ["y"]}) { clientMutationId } }'
+0	claude/x	bash	gh api repos/o/r/issues -f title=x -f body=y
+0	claude/x	bash	gh api repos/o/r/pulls -f title=x -f head=b -f base=main -F body=@/tmp/scratch/body.md
+0	claude/x	bash	gh api repos/o/r/issues/5/comments -f body=x
+0	claude/x	bash	gh api repos/o/r/issues/5 --jq .body
+0	claude/x	bash	gh api repos/o/r/pulls/5/merge
+0	claude/x	bash	gh api repos/o/r/releases --jq '.[].tag_name'
+0	claude/x	bash	gh api -X GET repos/o/r/issues -f state=open
+0	claude/x	bash	gh api --method GET repos/o/r/issues/5/labels
+0	claude/x	bash	gh api repos/o/r/commits/abc/check-runs --jq '.check_runs[] | "\(.name) \(.status)"'
+0	claude/x	bash	gh api -X PATCH repos/o/r/issues/5 -f body=updated
+0	claude/x	bash	gh api repos/o/r/labels
+0	claude/x	bash	gh api repos/o/r/pulls/5/ccr/review_threads
+0	claude/x	bash	gh api graphql -f query='query { viewer { login } }'
 # protect-paths: guardrail files
 2	claude/x	edit	scripts/check
 2	claude/x	edit	check.config
