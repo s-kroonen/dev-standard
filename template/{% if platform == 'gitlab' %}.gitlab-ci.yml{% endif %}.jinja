@@ -151,11 +151,11 @@ pr-size:
   stage: check
   variables: { GIT_DEPTH: "0" }
   rules:
-    - if: $CI_PIPELINE_SOURCE == "merge_request_event" && $CI_MERGE_REQUEST_SOURCE_BRANCH_NAME =~ /^(fix|release|claude)\/|^ccr-/ && $CI_MERGE_REQUEST_LABELS !~ /large-change/
-    - if: $CI_PIPELINE_SOURCE == "merge_request_event" && $CI_MERGE_REQUEST_LABELS =~ /(^|,)agent(,|$)/ && $CI_MERGE_REQUEST_LABELS !~ /large-change/
+    # Agent MRs (AGENT_BRANCH_RE of check.config or the label 'agent'): scripts/check decides.
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event" && $CI_MERGE_REQUEST_LABELS !~ /large-change/
   script:
     - git fetch origin "$CI_MERGE_REQUEST_TARGET_BRANCH_NAME"
-    - scripts/check pr-size "origin/$CI_MERGE_REQUEST_TARGET_BRANCH_NAME"
+    - scripts/check pr-size "origin/$CI_MERGE_REQUEST_TARGET_BRANCH_NAME" "$CI_MERGE_REQUEST_SOURCE_BRANCH_NAME" "${CI_MERGE_REQUEST_LABELS:-}"
 
 # Guardrail files in a merge request: fail unless a maintainer set the label "guardrail-change".
 # The list is read from the target branch, not from the MR.

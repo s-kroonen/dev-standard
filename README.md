@@ -96,7 +96,7 @@ uvx --from copier==9.7.1 copier copy --trust --defaults \
 | `project_name`, `project_slug`, `description` | text | — |
 | `issue_key` | 2–10 capitals, e.g. `APP` | — |
 | `tracker` | `todo`, `github`, `jira` | `todo` |
-| `feature_level` / `bug_level` / `release_level` / `update_level` | `ai-assist`, `agentic` | ai-assist / agentic / agentic / ai-assist |
+| `feature_level` / `bug_level` / `release_level` / `update_level` / `docs_level` | `ai-assist`, `agentic` | ai-assist / agentic / agentic / ai-assist / ai-assist |
 | `platform` | `github`, `gitlab`, `none` | `github` |
 | `use_speckit` | yes / no | yes |
 | `speckit_version` | pinned version | `1.4.4` |

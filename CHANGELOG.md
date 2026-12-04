@@ -6,6 +6,30 @@ between its own and the new one; `scripts/update-standard` prints them. Versioni
 required check or a new manual step is a breaking change (minor while the major version is 0), and
 each breaking change ships a Copier migration or an upgrade note.
 
+## Unreleased
+
+### Added
+
+- Copier question `docs_level` (`ai-assist`, `agentic`; default `ai-assist`): with `agentic`, an
+  agent commits and pushes `chore/` branches for docs, chores and refactors and opens the PR. The
+  row "Docs, chore, refactor" of `AGENTS.md`, `git-policy.sh` and `AGENT_BRANCH_RE` follow it.
+- Hook cases: a signed release tag and its push from `main` are blocked at every level. A person
+  merges and tags: `copier update` reads the tags.
+
+### Changed
+
+- The `/release` skill hands the person the signed tag command (`git tag -s`).
+- `pr-size` in CI follows `AGENT_BRANCH_RE` of `check.config` instead of a fixed `fix/`,
+  `release/` list: with `feature_level` or `docs_level` at `agentic`, `feat/` and `chore/` PRs get
+  the size limit too. CI passes the PR's branch and labels (`scripts/check pr-size <base> <branch>
+  <labels>`), so the `fix/` limit and the label `agent` also hold on the merge checkout.
+- The Claude GitHub Action offers every work type (`fix`, `feat`, `chore`, `release`) and refuses
+  one that is ai-assist in the project.
+
+### Upgrade notes
+
+None. The default of `docs_level` keeps a project as it is.
+
 ## v0.4.0
 
 ### Fixed

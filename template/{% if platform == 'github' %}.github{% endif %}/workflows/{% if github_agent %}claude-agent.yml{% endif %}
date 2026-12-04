@@ -1,4 +1,5 @@
-# Claude GitHub Action for the agentic work types (AGENTS.md section 2): bug fixes and releases.
+# Claude GitHub Action for the agentic work types (AGENTS.md section 2; AGENT_BRANCH_RE of
+# check.config): a hand-started run refuses a work type that is ai-assist in this project.
 # Runs when someone with write access mentions @claude, labels an issue "agent", or starts it by
 # hand for a TODO.md item. It works on a claude/ branch and opens a PR; it never merges, and
 # checks.yml + the branch rules decide what gets in. One run at a time (queue).
@@ -22,7 +23,7 @@ on:
       work:
         description: "Work type"
         type: choice
-        options: [fix, release]
+        options: [fix, feat, chore, release]
         default: fix
 
 concurrency:
@@ -62,10 +63,16 @@ jobs:
           WORK: ${{ inputs.work }}
         run: |
           [[ "$ISSUE" =~ ^[A-Z][A-Z0-9]+-[0-9]+$ ]] || { echo "::error::issue must look like KEY-12"; exit 1; }
+          source check.config
+          [[ "$WORK/" =~ $AGENT_BRANCH_RE ]] || { echo "::error::$WORK is ai-assist in AGENTS.md section 2: a person does it"; exit 1; }
           {
             echo "prompt<<EOF_PROMPT"
-            if [[ "$WORK" == release ]]; then echo "Prepare the next release with /release (AGENTS.md section 2)."
-            else echo "Fix bug $ISSUE from TODO.md: /speckit-bug-assess, then fix with a regression test. Escalate per AGENTS.md instead of fixing when the rules say so."; fi
+            case "$WORK" in
+              release) echo "Prepare the next release with /release (AGENTS.md section 2)." ;;
+              feat) echo "Feature $ISSUE from TODO.md: write the spec and the plan, then build it with tests (AGENTS.md section 2). Open the PR as a draft until a person approves the plan." ;;
+              chore) echo "Docs, chore or refactor $ISSUE from TODO.md on a chore branch (AGENTS.md section 2)." ;;
+              *) echo "Fix bug $ISSUE from TODO.md: /speckit-bug-assess, then fix with a regression test. Escalate per AGENTS.md instead of fixing when the rules say so." ;;
+            esac
             echo "Open a PR titled per AGENTS.md section 6, with the label agent (gh pr create --label agent). Never merge."
             echo "EOF_PROMPT"
           } >> "$GITHUB_OUTPUT"

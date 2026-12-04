@@ -5,6 +5,7 @@
 {%- if feature_level == 'agentic' %}{% set _ = agentic.append('feat') %}{% endif %}
 {%- if bug_level == 'agentic' %}{% set _ = agentic.append('fix') %}{% endif %}
 {%- if release_level == 'agentic' %}{% set _ = agentic.append('release') %}{% endif %}
+{%- if docs_level == 'agentic' %}{% set _ = agentic.append('chore') %}{% endif %}
 {%- set _ = agentic.append('spike') %}
 #   The agent may create, commit on and push only these branches:
 #     - agentic work types and spikes: {{ agentic | join('/, ') }}/
