@@ -32,6 +32,16 @@ each breaking change ships a Copier migration or an upgrade note.
   Text inside quotes still counts (issue 4; by design for `bash -c` and `python3 -c`): issue and PR
   text goes through `--body-file`.
 
+- `.claude/hooks/protect-paths.sh` allows Write and Edit of Markdown files in the auto-memory folder
+  of this project, `~/.claude/projects/<project>/memory/` (or under `CLAUDE_CONFIG_DIR`), where
+  `<project>` is the repository root with every character outside A-Z, a-z and 0-9 replaced by `-`
+  (`CLAUDE_CODE_PROJECT_DIR_NAME` beside `CLAUDE_CONFIG_DIR` names it instead; a worktree uses the
+  main repository). A path over 200 characters gets a hash from Claude Code that the hook cannot
+  derive: then the memory folder of any project is allowed, Markdown only. Settings, hooks,
+  `CLAUDE.md`, other files and other projects stay blocked (issue 5).
+- `scripts/check hooks` replaces `{HOME}`, `{NAME}` and `{MEMORY}` in the path of an `edit` case, and
+  runs every case with a throwaway home folder.
+
 ### Upgrade notes
 
 - Projects on v0.4.0 or older run the script that the update replaces: start it from a copy for

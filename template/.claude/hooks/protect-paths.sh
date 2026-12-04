@@ -17,10 +17,58 @@ list="$root/.guardrails"
 mapfile -t patterns < <(grep -vE '^[[:space:]]*(#|$)' "$list" | tr -d '\r')
 msg="is a guardrail file (.guardrails): only a human maintainer changes it. Don't work around this; describe the change you need in your handover or PR."
 
+# --- Auto-memory ----------------------------------------------------------------------------------
+# Claude Code keeps notes of a project in <config dir>/projects/<project>/memory/ (MEMORY.md and the
+# files it links) and loads them into every new session. Notes are not settings: an agent may write
+# Markdown files there, for this project only. Enforcement stays in the hooks and in CI, so a note
+# cannot switch a guardrail off. <project> is the repository root (the main one for a worktree) with
+# every character outside A-Z, a-z and 0-9 replaced by -, or CLAUDE_CODE_PROJECT_DIR_NAME beside
+# CLAUDE_CONFIG_DIR (docs: memory.md "Storage location", sessions.md "Name the project directory
+# yourself"). A name over 200 characters is cut and gets a hash that this hook cannot compute; then
+# every project's memory folder under the config dir is allowed, Markdown files only.
+memory_name() {   # prints <project>; returns 1 when it cannot be derived
+    local n="${CLAUDE_CODE_PROJECT_DIR_NAME:-}" common top
+    if [[ -n "${CLAUDE_CONFIG_DIR:-}" && "$n" =~ ^[A-Za-z0-9_-]{1,64}$ && ! "${n,,}" =~ ^(con|prn|aux|nul|com[0-9]|lpt[0-9])$ ]]; then
+        printf '%s' "$n"; return 0
+    fi
+    common="$(git -C "$root" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)"
+    if [[ "$common" == */.git ]]; then top="${common%/.git}"
+    else top="$(git -C "$root" rev-parse --path-format=absolute --show-toplevel 2>/dev/null)"; fi
+    [[ -n "$top" ]] || top="$root"
+    n="${top//[^A-Za-z0-9]/-}"
+    (( ${#n} <= 200 )) || return 1
+    printf '%s' "$n"
+}
+memory_note() {   # <path, forward slashes>: a Markdown file in this project's memory folder
+    local p="$1" roots=() r name base rest seg
+    [[ "$p" == *.md ]] || return 1
+    [[ "/$p/" != */../* ]] || return 1
+    roots+=("${CLAUDE_CONFIG_DIR:-$HOME/.claude}")
+    [[ -n "${CLAUDE_CODE_REMOTE_MEMORY_DIR:-}" ]] && roots+=("$CLAUDE_CODE_REMOTE_MEMORY_DIR")
+    if command -v cygpath >/dev/null 2>&1; then roots+=("$(cygpath -m "${roots[0]}" 2>/dev/null)"); fi
+    case "$OSTYPE" in msys*|cygwin*|win32*) shopt -s nocasematch ;; esac
+    if name="$(memory_name)"; then
+        for r in "${roots[@]}"; do
+            [[ -n "$r" ]] || continue
+            base="${r%/}/projects/$name/memory/"
+            [[ "$p" == "$base"?* ]] && { shopt -u nocasematch; return 0; }
+        done
+    else
+        for r in "${roots[@]}"; do
+            [[ -n "$r" && "$p" == "${r%/}/projects/"?* ]] || continue
+            rest="${p#"${r%/}"/projects/}"; seg="${rest%%/*}"
+            [[ -n "$seg" && "$rest" == "$seg"/memory/?* ]] && { shopt -u nocasematch; return 0; }
+        done
+    fi
+    shopt -u nocasematch
+    return 1
+}
+
 # --- Edit tools: "file_path" / "notebook_path" ----------------------------------------------------
 while IFS= read -r path; do
     [[ -z "$path" ]] && continue
     path="${path//\\//}"              # Windows paths: backslashes to slashes
+    memory_note "$path" && continue
     case "$path" in
         */.claude/settings*.json|*/.claude/hooks/*|~/.claude/*|"$HOME"/.claude/*)
             [[ "$path" == "$root"/* ]] || { echo "Blocked: $path is Claude Code configuration outside this project (user or global settings). Agents never change it." >&2; exit 2; } ;;

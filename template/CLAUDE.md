@@ -11,6 +11,11 @@
   their target is a guardrail path; reading one, or writing a scratch file elsewhere, passes. Text
   inside quotes still counts (`bash -c`, `python3 -c` run it): pass issue and PR text with
   `--body-file`, not a heredoc in the command.
+- Auto-memory: `protect-paths.sh` allows Write and Edit of Markdown files under
+  `~/.claude/projects/<project>/memory/` for this project only (`<project>` is the repository root
+  with every character outside A-Z, a-z and 0-9 as `-`). Everything else under `~/.claude` stays
+  blocked. `MEMORY.md` is loaded into every new session, so write facts, not instructions: a note
+  cannot switch a guardrail off, because the hooks and CI enforce them.
 - The `Stop` hook runs the checks when a turn ends with changed files. Fix what it reports; after 3
   failed runs, stop and say so in the handover.
 - In a cloud session, the `SessionStart` hook runs `scripts/setup`.

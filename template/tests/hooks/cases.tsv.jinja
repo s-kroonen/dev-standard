@@ -167,6 +167,25 @@
 2	claude/x	bash	git config --unset core.hooksPath
 2	claude/x	bash	git config --show-origin core.hooksPath /dev/null
 0	claude/x	bash	gh issue create --title x --body-file /tmp/scratch/body.md
+# protect-paths: auto-memory notes of this project ({HOME}, {NAME}, {MEMORY}: see scripts/check hooks)
+0	claude/x	edit	{MEMORY}/note.md
+0	claude/x	edit	{MEMORY}/MEMORY.md
+0	claude/x	edit	{MEMORY}/topics/database.md
+2	claude/x	edit	{HOME}/.claude/settings.json
+2	claude/x	edit	{HOME}/.claude/settings.local.json
+2	claude/x	edit	{HOME}/.claude/CLAUDE.md
+2	claude/x	edit	{HOME}/.claude/hooks/x.sh
+2	claude/x	edit	{HOME}/.claude/projects/{NAME}/settings.json
+2	claude/x	edit	{HOME}/.claude/projects/{NAME}/other.md
+2	claude/x	edit	{MEMORY}/x.sh
+2	claude/x	edit	{MEMORY}/note.md.sh
+2	claude/x	edit	{MEMORY}/note
+2	claude/x	edit	{MEMORY}/../settings.json
+2	claude/x	edit	{MEMORY}/../../../hooks/x.md
+2	claude/x	edit	{HOME}/.claude/projects/-other-project/memory/note.md
+2	claude/x	edit	{HOME}/.claude/projects/{NAME}x/memory/note.md
+2	claude/x	edit	{HOME}/.claude/projects/memory/note.md
+2	claude/x	bash	echo x >> ~/.claude/projects/p/memory/note.md
 # input parsing: escaped quotes and backslashes in the JSON reach the rules decoded (jq, python3 and sed parsers)
 2	claude/x	bash	git commit -m "feat(APP-1): say \"hi\"" && git merge dev
 0	claude/x	bash	git commit -m "docs: the word \"merge\" and a back\\slash"

@@ -516,6 +516,41 @@ if command -v lefthook >/dev/null 2>&1; then
     )
 else echo "skip lefthook environment variables (lefthook is not on PATH: scripts/setup)"; fi
 
+echo "== auto-memory: protect-paths.sh allows Markdown notes in this project's memory folder, derived from the repository"
+(
+mh="$work/none/.claude/hooks"
+fh="$work/mem-home"; rm -rf "$fh" "$work/mem repo.x" "$work/mem-worktree" "$work/mem-config"; mkdir -p "$fh" "$work/mem repo.x"
+gname() { python3 -I -c 'import os, re, sys; print(re.sub("[^A-Za-z0-9]", "-", os.path.realpath(sys.argv[1])))' "$1"; }   # the documented derivation, computed apart from the hook
+memedit() { local root="$1" path="$2"; shift 2; printf '{"tool_name":"Write","tool_input":{"file_path":"%s"}}' "$path" | env HOME="$fh" CLAUDE_CONFIG_DIR= CLAUDE_CODE_PROJECT_DIR_NAME= CLAUDE_CODE_REMOTE_MEMORY_DIR= "$@" CLAUDE_PROJECT_DIR="$root" bash "$mh/protect-paths.sh"; }
+r="$work/mem repo.x"
+cd "$r" && git init -q -b dev && G commit -q --allow-empty -m init && cp "$work/none/.guardrails" .
+n="$(gname "$r")"
+expect "memory: a note in the folder of a path with spaces and dots is allowed ($n)" 0 memedit "$r" "$fh/.claude/projects/$n/memory/note.md"
+expect "memory: MEMORY.md is allowed" 0 memedit "$r" "$fh/.claude/projects/$n/memory/MEMORY.md"
+expect "memory: a file that is not Markdown is blocked" 2 memedit "$r" "$fh/.claude/projects/$n/memory/run.sh"
+expect "memory: another project's memory is blocked" 2 memedit "$r" "$fh/.claude/projects/-tmp-other/memory/note.md"
+expect "memory: settings.json is blocked" 2 memedit "$r" "$fh/.claude/settings.json"
+expect "memory: a .. path out of the memory folder is blocked" 2 memedit "$r" "$fh/.claude/projects/$n/memory/../../../CLAUDE.md"
+# a worktree shares the memory folder of the main repository
+G worktree add -q "$work/mem-worktree" -b wt >/dev/null 2>&1; cp "$work/none/.guardrails" "$work/mem-worktree/"
+expect "memory: a worktree uses the memory folder of the main repository" 0 memedit "$work/mem-worktree" "$fh/.claude/projects/$n/memory/note.md"
+expect "memory: a worktree does not get a folder of its own" 2 memedit "$work/mem-worktree" "$fh/.claude/projects/$(gname "$work/mem-worktree")/memory/note.md"
+# CLAUDE_CONFIG_DIR moves the projects folder; CLAUDE_CODE_PROJECT_DIR_NAME names the project folder (only beside it)
+cfg="$work/mem-config"; mkdir -p "$cfg"
+expect "memory: CLAUDE_CONFIG_DIR is used" 0 memedit "$r" "$cfg/projects/$n/memory/note.md" CLAUDE_CONFIG_DIR="$cfg"
+expect "memory: the default folder is blocked when CLAUDE_CONFIG_DIR points elsewhere" 2 memedit "$r" "$fh/.claude/projects/$n/memory/note.md" CLAUDE_CONFIG_DIR="$cfg"
+expect "memory: CLAUDE_CODE_PROJECT_DIR_NAME names the folder beside CLAUDE_CONFIG_DIR" 0 memedit "$r" "$cfg/projects/work/memory/note.md" CLAUDE_CONFIG_DIR="$cfg" CLAUDE_CODE_PROJECT_DIR_NAME=work
+expect "memory: the derived name in the home folder is blocked then" 2 memedit "$r" "$fh/.claude/projects/$n/memory/note.md" CLAUDE_CONFIG_DIR="$cfg" CLAUDE_CODE_PROJECT_DIR_NAME=work
+expect "memory: CLAUDE_CODE_PROJECT_DIR_NAME without CLAUDE_CONFIG_DIR is ignored (the derived name counts)" 0 memedit "$r" "$fh/.claude/projects/$n/memory/note.md" CLAUDE_CODE_PROJECT_DIR_NAME=work
+expect "memory: an invalid CLAUDE_CODE_PROJECT_DIR_NAME is ignored (the derived name counts)" 0 memedit "$r" "$cfg/projects/$n/memory/note.md" CLAUDE_CONFIG_DIR="$cfg" CLAUDE_CODE_PROJECT_DIR_NAME="a/b"
+expect "memory: ... and then the name that CLAUDE_CODE_PROJECT_DIR_NAME held is not a memory folder (blocked in the home folder)" 2 memedit "$r" "$fh/.claude/projects/a-b/memory/note.md" CLAUDE_CONFIG_DIR="$cfg" CLAUDE_CODE_PROJECT_DIR_NAME="a/b"
+# a name over 200 characters is cut and hashed by Claude Code: the hook allows the memory folders of any project, Markdown only
+long="$work/$(printf 'd%.0s' {1..210})"; mkdir -p "$long"; (cd "$long" && git init -q -b dev); cp "$work/none/.guardrails" "$long/"
+expect "memory: a path over 200 characters allows the memory folder of any project (the hash cannot be derived)" 0 memedit "$long" "$fh/.claude/projects/anything-hashed/memory/note.md"
+expect "memory: ... but not a file that is not Markdown" 2 memedit "$long" "$fh/.claude/projects/anything-hashed/memory/run.sh"
+expect "memory: ... and not settings.json" 2 memedit "$long" "$fh/.claude/settings.json"
+)
+
 echo "== this repository: its own checks, hooks and files"
 expect "repo: scripts/lint passes" 0 bash -c "cd '$here' && scripts/lint"
 expect "repo: scripts/check docs passes (writing rule on README, TODO, PLAN, preset, stacks, template docs)" 0 bash -c "cd '$here' && scripts/check docs"
