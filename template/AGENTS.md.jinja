@@ -41,7 +41,9 @@ dependency, or exceed ~200 changed lines.
 2. **Spec before code** (constitution I). Feature: spec → plan → tasks. Bug: assess → fix → test.
    Unclear: mark `[NEEDS CLARIFICATION]` and ask; don't guess.
 3. **Follow the git rules of the work type** (section 2). Never merge, rebase, tag, force-push,
-   reset --hard, or commit with `--no-verify`.
+   reset --hard, or commit with `--no-verify`. The git hooks run: no `LEFTHOOK=0`,
+   `LEFTHOOK_EXCLUDE=`, `LEFTHOOK_CONFIG=`, `LEFTHOOK_BIN=` or `HUSKY=0` in front of or exported
+   before a git command (`.claude/hooks/git-policy.sh` blocks them).
 4. **Never weaken a check.** Guardrail files (`.guardrails`) are read-only for agents: CI, hooks,
    `scripts/`, scanner configs and exceptions, this file. The handover or PR describes the needed
    change instead. `CONSTITUTION.md` may be edited only on the owner's request

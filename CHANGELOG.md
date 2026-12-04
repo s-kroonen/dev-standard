@@ -15,6 +15,12 @@ each breaking change ships a Copier migration or an upgrade note.
   at the first update after v0.3.0, issue 29). The whole body sits in `main()` and the last line
   calls it, so bash parses all of it before the first command.
 
+- `.claude/hooks/git-policy.sh` blocks the environment variables that switch the git hooks off or
+  replace them: `LEFTHOOK=`, `LEFTHOOK_EXCLUDE=`, `LEFTHOOK_CONFIG=`, `LEFTHOOK_BIN=`,
+  `LEFTHOOK_SKIP=` and `HUSKY=`, as a prefix, after `env`, and after `export`, `declare -x` or
+  `set -a`. `LEFTHOOK_QUIET`, `LEFTHOOK_VERBOSE` and `LEFTHOOK_OUTPUT` pass. `git -c "core.hookspath=..."`
+  (quoted or in another case) is blocked like `-c core.hooksPath` (issue 16).
+
 ### Upgrade notes
 
 - Projects on v0.4.0 or older run the script that the update replaces: start it from a copy for

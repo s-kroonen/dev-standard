@@ -495,6 +495,27 @@ for kind in "github:$here/.github/workflows/ci.yml" "github:none/.github/workflo
     expect "guardrails ($label): the label allows it" 0 gj_run "$work/gj-yes" "$work/guard.sh" "$approved_yes" "$mode"
 done
 
+echo "== lefthook environment variables: the ones git-policy.sh blocks skip or replace the hooks, the others do not"
+if command -v lefthook >/dev/null 2>&1; then
+    lh="$work/lefthook-env"; rm -rf "$lh"; mkdir -p "$lh"
+    (
+    cd "$lh" || exit 1
+    git init -q -b dev; echo x > f; git add f; G commit -q -m init   # a pushed file, or the commands skip: no matching push files
+    printf 'pre-push:\n  commands:\n    gate:\n      run: echo GATE-RAN; exit 1\n' > lefthook.yml
+    printf 'pre-push:\n  commands:\n    other:\n      run: echo OTHER-CONFIG-RAN\n' > other.yml
+    printf '#!/bin/sh\nexit 0\n' > fake-lefthook; chmod +x fake-lefthook
+    lefthook install >/dev/null 2>&1
+    prepush() { env "$@" sh .git/hooks/pre-push origin url </dev/null 2>&1 | tr -d '\0'; return "${PIPESTATUS[0]}"; }   # what git runs on a push
+    expect "lefthook: the gate runs and fails without a variable" 1 prepush X=1
+    for v in LEFTHOOK=0 LEFTHOOK=false LEFTHOOK_EXCLUDE=gate LEFTHOOK_CONFIG=other.yml "LEFTHOOK_BIN=$lh/fake-lefthook"; do
+        expect "lefthook: ${v%%=*} skips or replaces the hooks (git-policy.sh blocks it)" 0 prepush "$v"
+    done
+    for v in LEFTHOOK_QUIET=1 LEFTHOOK_VERBOSE=1 LEFTHOOK_OUTPUT=false LEFTHOOK_NO_AUTO_INSTALL=1 LEFTHOOK_SKIP=gate HUSKY=0; do
+        expect "lefthook: ${v%%=*} leaves the gate in place" 1 prepush "$v"
+    done
+    )
+else echo "skip lefthook environment variables (lefthook is not on PATH: scripts/setup)"; fi
+
 echo "== this repository: its own checks, hooks and files"
 expect "repo: scripts/lint passes" 0 bash -c "cd '$here' && scripts/lint"
 expect "repo: scripts/check docs passes (writing rule on README, TODO, PLAN, preset, stacks, template docs)" 0 bash -c "cd '$here' && scripts/check docs"

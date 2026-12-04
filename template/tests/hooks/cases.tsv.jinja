@@ -40,6 +40,26 @@
 2	claude/x	bash	python3 -c 'import subprocess; subprocess.run(["git","merge","dev"])'
 2	claude/x	bash	python3 -c "import subprocess; subprocess.run([\"git\", \"merge\", \"dev\"])"
 2	claude/x	bash	node -e 'require("child_process").execSync("git merge dev")'
+# git-policy: environment variables that switch the git hooks off or replace them (lefthook, husky)
+2	claude/x	bash	LEFTHOOK=0 git push -u origin claude/x
+2	claude/x	bash	LEFTHOOK_EXCLUDE=tests git push -u origin claude/x
+2	claude/x	bash	LEFTHOOK_CONFIG=/tmp/other.yml git commit -m "fix(APP-3): x"
+2	claude/x	bash	LEFTHOOK_BIN=/bin/true git commit -m "fix(APP-3): x"
+2	claude/x	bash	LEFTHOOK_SKIP=tests git push -u origin claude/x
+2	claude/x	bash	env LEFTHOOK=0 git push -u origin claude/x
+2	claude/x	bash	export LEFTHOOK=0; git push -u origin claude/x
+2	claude/x	bash	export LEFTHOOK_EXCLUDE=tests && git push -u origin claude/x
+2	claude/x	bash	declare -x LEFTHOOK=0; git push -u origin claude/x
+2	claude/x	bash	set -a; LEFTHOOK=0; git push -u origin claude/x
+2	claude/x	bash	HUSKY=0 git commit -m "fix(APP-3): x"
+2	claude/x	bash	env -i LEFTHOOK=false git commit -m "fix(APP-3): x"
+2	claude/x	bash	bash -c "LEFTHOOK=0 git push -u origin claude/x"
+2	claude/x	bash	git -c "core.hookspath=/dev/null" commit -m "fix(APP-3): x"
+2	claude/x	bash	git -c 'core.hooksPath=/dev/null' push -u origin claude/x
+0	claude/x	bash	LEFTHOOK_QUIET=1 git commit -m "fix(APP-3): x"
+0	claude/x	bash	LEFTHOOK_VERBOSE=1 git push -u origin claude/x
+0	claude/x	bash	LEFTHOOK_OUTPUT=meta,failure git commit -m "fix(APP-3): x"
+0	claude/x	bash	export LEFTHOOK_QUIET=1; git commit -m "fix(APP-3): x"
 # protect-paths: guardrail files
 2	claude/x	edit	scripts/check
 2	claude/x	edit	check.config
