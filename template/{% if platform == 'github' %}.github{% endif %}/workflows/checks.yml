@@ -259,12 +259,10 @@ jobs:
         run: scripts/check image "check/image:$SHA"
 
   pr-size:
-    # Agent PRs: agentic branches, Claude on the web / GitHub Action branches, or the label 'agent'.
+    # Agent PRs: AGENT_BRANCH_RE of check.config (the agentic work types, claude/, ccr-) or the label
+    # 'agent'; scripts/check decides from the PR's branch and labels.
     if: >-
-      github.event_name == 'pull_request' && !contains(github.event.pull_request.labels.*.name, 'large-change') && (
-      startsWith(github.head_ref, 'fix/') || startsWith(github.head_ref, 'release/') ||
-      startsWith(github.head_ref, 'claude/') || startsWith(github.head_ref, 'ccr-') ||
-      contains(github.event.pull_request.labels.*.name, 'agent'))
+      github.event_name == 'pull_request' && !contains(github.event.pull_request.labels.*.name, 'large-change')
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -272,7 +270,10 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - run: scripts/check pr-size "origin/${BASE_REF}"
+      - env:
+          HEAD_REF: ${{ github.head_ref }}
+          LABELS: ${{ join(github.event.pull_request.labels.*.name, ',') }}
+        run: scripts/check pr-size "origin/${BASE_REF}" "$HEAD_REF" "$LABELS"
 
   deps-report:
     # Weekly, non-blocking: every known vulnerability incl. dev dependencies and low severities.

@@ -23,7 +23,7 @@
 #   scripts/check canary             the scanners still find the planted bugs in tests/security-canary
 #   scripts/check quality-canary     every quality gate still fails on its planted case in tests/quality-canary
 #   scripts/check image <ref>        vulnerabilities in a built image (trivy image)
-#   scripts/check pr-size [base]     fail a too large change
+#   scripts/check pr-size [base] [branch] [labels]  fail a too large agent change (CI passes the PR's branch and labels)
 #   scripts/check pr-title "<title>" the PR title is a valid commit subject (it becomes the squash commit), no AI watermark
 #   scripts/check commit-msg <f>     commit message format and no AI watermark (commit-msg hook)
 #   scripts/check branch             commits only on <type>/<KEY>-<n>-<slug>, spike/…, release/v…, agent branches (pre-commit)
@@ -746,8 +746,14 @@ image() {
 # --- process -------------------------------------------------------------------------------------
 
 pr_size() {
-    local base="${1:-$(default_base)}" lines b max="$PR_MAX_LINES" fixbranch=false
-    b="$(current_branch)"
+    # Agent work only: a branch of AGENT_BRANCH_RE (the agentic work types) or the label 'agent'.
+    # CI checks out a merge commit, so it passes the PR's branch and comma-separated labels.
+    local base="${1:-$(default_base)}" b="${2:-}" labels="${3:-}" lines max="$PR_MAX_LINES" fixbranch=false
+    [[ -n "$b" ]] || b="$(current_branch)"
+    if ! [[ "$b" =~ $AGENT_BRANCH_RE || ",$labels," == *,agent,* ]]; then
+        bold "── pr-size: '$b' is not an agent branch (AGENT_BRANCH_RE) and has no label 'agent': no limit"
+        pass "pr-size"; return 0
+    fi
     [[ "$b" =~ ^fix/ ]] && { fixbranch=true; max="$FIX_MAX_LINES"; }
     lines="$(git diff --numstat "$base"...HEAD -- . ':!*.lock' ':!package-lock.json' ':!pubspec.lock' \
         | awk '{ s += $1 + $2 } END { print s + 0 }')"
@@ -1109,7 +1115,7 @@ case "${1:-all}" in
     canary)          canary ;;
     quality-canary)  quality_canary ;;
     image)           image "${2:-}" ;;
-    pr-size)         pr_size "${2:-}" ;;
+    pr-size)         pr_size "${2:-}" "${3:-}" "${4:-}" ;;
     pr-title)        pr_title "${2:-}" ;;
     commit-msg)      commit_msg "${2:-}"; exit $? ;;
     branch)          branch_name ;;

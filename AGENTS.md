@@ -22,10 +22,10 @@ The README describes the product; this file states how to change it.
 
 | Work type | Commit type | Branch | AI level |
 |---|---|---|---|
-| Feature (a new check, profile, document) | `feat` | `feat/STD-<n>-<slug>` | **ai-assist**: the agent edits the working tree; a person commits |
-| Bug fix | `fix` | `fix/STD-<n>-<slug>` | **agentic** |
+| Feature (a new check, profile, document) | `feat` | `feat/STD-<n>-<slug>` | **agentic**; a person merges |
+| Bug fix | `fix` | `fix/STD-<n>-<slug>` | **agentic**; a person merges |
 | Release | `chore(release)` | `release/v<x.y.z>` | **agentic**; a person merges and tags `v<x.y.z>` (`copier update` reads the tags) |
-| Docs, chore | `docs`, `chore` | `chore/STD-<n>-<slug>` | **ai-assist** |
+| Docs, chore | `docs`, `chore` | `chore/STD-<n>-<slug>` | **agentic**; a person merges |
 
 `.claude/hooks/git-policy.sh` enforces these rules for Claude Code; the template's
 [`AGENTS.md`](template/AGENTS.md.jinja) explains them in full. Agents never merge, rebase, tag or

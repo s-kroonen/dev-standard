@@ -159,10 +159,11 @@ ISSUE_KEY="{{ issue_key }}"
 {%- if feature_level == 'agentic' %}{% set _ = agentic.append('feat') %}{% endif %}
 {%- if bug_level == 'agentic' %}{% set _ = agentic.append('fix') %}{% endif %}
 {%- if release_level == 'agentic' %}{% set _ = agentic.append('release') %}{% endif %}
+{%- if docs_level == 'agentic' %}{% set _ = agentic.append('chore') %}{% endif %}
 AGENT_BRANCH_RE='^({{ (agentic + ['claude']) | join('|') }})/|^ccr-{% if update_level == 'agentic' %}|^chore/[A-Za-z0-9]+-[0-9]+-update-dev-standard${% endif %}'   # agent branches (same as .claude/hooks/git-policy.sh)
 COMMIT_TYPES="feat|fix|docs|refactor|perf|test|build|ci|chore|revert"
 COMMIT_KEY_REQUIRED="feat|fix"                # these types must carry the issue key as scope
-PR_MAX_LINES=800                              # agentic PRs (bugs, releases) are checked against this
+PR_MAX_LINES=800                              # agent PRs (AGENT_BRANCH_RE or label agent) are checked against this
 FIX_MAX_LINES=200                             # fix/ branches: more is not a small fix (escalate to a person)
 # A fix/ branch that touches these needs a person's review: label large-change (security, data, safety).
 SENSITIVE_PATHS='(^|/)(auth|security|crypto|safety|migrations?)(/|[._-])|(^|/)\.env'

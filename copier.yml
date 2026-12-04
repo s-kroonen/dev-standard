@@ -68,6 +68,12 @@ release_level:
   choices: [ai-assist, agentic]
   default: agentic
 
+docs_level:
+  type: str
+  help: AI level for docs, chores and refactors (chore/ branches)
+  choices: [ai-assist, agentic]
+  default: ai-assist
+
 update_level:
   type: str
   help: AI level for standard updates (scripts/update-standard; the update is mechanical, the PR review is the gate)
@@ -98,7 +104,7 @@ network_api:
 
 github_agent:
   type: bool
-  help: Add the Claude GitHub Action workflow for agentic work types (bugs, releases)
+  help: Add the Claude GitHub Action workflow for the agentic work types (the levels above)
   default: false
   when: "{{ platform == 'github' }}"
 

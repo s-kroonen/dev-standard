@@ -5,7 +5,8 @@ description: "Prepare a release: compute the next version from the Conventional 
 
 # Prepare a release
 
-Spec Kit has no release process; dev-standard adds this one. A person always merges and tags.
+Spec Kit has no release process; dev-standard adds this one. A person always merges and tags: a tag
+is what `copier update` and every consumer of the release read, so it is the last human gate.
 
 1. **Check the state.** On `dev`, clean working tree, up to date with the remote if there is one.
    Run `scripts/check all`; stop and report if it fails.
@@ -24,7 +25,7 @@ Spec Kit has no release process; dev-standard adds this one. A person always mer
 7. **Hand over** (`/handover`): version, why that bump (the commits that decided it), what is in it,
    and the steps for the person:
    - review and merge `release/v<version>` into `main`;
-   - `git tag v<version>` on `main` and push the tag;
+   - `git tag -s v<version> -m "v<version>"` on `main` and `git push origin v<version>`;
    - merge `main` back into `dev`.
 
 Never: tag, merge, push to `main` or `dev`, or edit an older changelog entry.

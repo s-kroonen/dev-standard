@@ -4,11 +4,11 @@
 0	dev	bash	git status
 0	dev	bash	git log --oneline -5
 0	dev	bash	git diff HEAD~1
-# git-policy: AI-assist branches leave commits to a person
+# git-policy: main and dev leave commits to a person; every work type of this repository is agentic
 2	dev	bash	git commit -m "docs: x"
-2	chore/APP-1-x	bash	git commit -m "docs: x"
+0	chore/APP-1-x	bash	git commit -m "docs: x"
 2	dev	bash	git push origin dev
-2	dev	bash	git switch -c feat/APP-2-x
+0	dev	bash	git switch -c feat/APP-2-x
 # git-policy: agent branches may commit and push their own branch
 0	claude/x	bash	git commit -m "fix(APP-3): x"
 0	claude/x	bash	git push -u origin claude/x
@@ -19,6 +19,8 @@
 2	claude/x	bash	git -C . rebase dev
 2	claude/x	bash	G=git; $G merge dev
 2	claude/x	bash	git tag v1.0.0
+2	main	bash	git tag -s v1.0.0 -m "v1.0.0"
+2	main	bash	git push origin v1.0.0
 2	claude/x	bash	git reset --hard HEAD~1
 2	claude/x	bash	git clean -fd
 2	claude/x	bash	git commit --no-verify -m "fix(APP-3): x"

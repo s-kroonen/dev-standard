@@ -420,6 +420,9 @@ cd agent || exit 1
 expect "agent: workflows have no zizmor findings" 0 uvx zizmor@1.33.1 --offline --min-severity medium .github/workflows/
 expect "agent: claude-agent.yml labels the PR" 0 grep -q 'gh pr edit "\$pr" --add-label agent' .github/workflows/claude-agent.yml
 expect "agent: claude-agent.yml allows gh pr create and the label edit" 0 grep -q 'Bash(gh pr create:\*),Bash(gh pr edit --add-label agent:\*)' .github/workflows/claude-agent.yml
+expect "agent: claude-agent.yml offers every work type" 0 grep -q 'options: \[fix, feat, chore, release\]' .github/workflows/claude-agent.yml
+expect "agent: claude-agent.yml refuses a work type that is not in AGENT_BRANCH_RE" 0 grep -q '"\$WORK/" =~ \$AGENT_BRANCH_RE' .github/workflows/claude-agent.yml
+expect "agent: checks.yml passes the PR branch and labels to pr-size" 0 grep -q 'scripts/check pr-size "origin/${BASE_REF}" "\$HEAD_REF" "\$LABELS"' .github/workflows/checks.yml
 expect "agent: checks.yml runs pr-text on the PR body through env" 0 grep -q 'PR_BODY: \${{ github.event.pull_request.body }}' .github/workflows/checks.yml
 expect "agent: no AI-use checkbox in the PR template" 1 grep -q 'AI use' .github/pull_request_template.md
 expect "agent: the PR template has the agent checklist" 0 grep -q 'PRs labelled `agent`' .github/pull_request_template.md
@@ -428,6 +431,7 @@ expect "agent: the PR template has the agent checklist" 0 grep -q 'PRs labelled 
 cd gl || exit 1
 expect "gitlab: the CI file parses" 0 uvx --from pyyaml==6.0.4 python -I -c 'import yaml; d = yaml.safe_load(open(".gitlab-ci.yml")); assert "PR_BODY" in d["mr-rules"]["variables"] and "docs" in d'
 expect "gitlab: no AI-use checkbox in the MR template" 1 grep -q 'AI use' .gitlab/merge_request_templates/Default.md
+expect "gitlab: pr-size gets the MR branch and labels" 0 grep -q 'scripts/check pr-size "origin/$CI_MERGE_REQUEST_TARGET_BRANCH_NAME" "$CI_MERGE_REQUEST_SOURCE_BRANCH_NAME" "${CI_MERGE_REQUEST_LABELS:-}"' .gitlab-ci.yml
 )
 
 echo "== scripts/lint: actionlint runs shellcheck on the run blocks of workflows"
@@ -502,9 +506,14 @@ expect_out "repo: scripts/check hooks passes" "PASS hooks" bash -c "cd '$here' &
 expect "repo: workflows have no zizmor findings" 0 uvx zizmor@1.33.1 --offline --min-severity medium "$here/.github/workflows/"
 expect "repo: commit-msg uses the key STD" 1 bash -c "cd '$here' && printf 'feat(APP-1): x\n' > '$work/m' && scripts/check commit-msg '$work/m'"
 expect "repo: commit-msg accepts STD" 0 bash -c "cd '$here' && printf 'feat(STD-81): x\n' > '$work/m' && scripts/check commit-msg '$work/m'"
+# The answers of this repository: every work type agentic except standard updates (it has none);
+# a person merges and tags.
+gen std none --data feature_level=agentic --data docs_level=agentic
 for f in format-file lint-file parse-input protect-paths run-checks git-policy; do
-    expect "repo: .claude/hooks/$f.sh equals the rendered template hook" 0 cmp "$here/.claude/hooks/$f.sh" "none/.claude/hooks/$f.sh"
+    expect "repo: .claude/hooks/$f.sh equals the template hook rendered with this repository's answers" 0 cmp "$here/.claude/hooks/$f.sh" "std/.claude/hooks/$f.sh"
 done
+expect "repo: AGENT_BRANCH_RE of check.config equals the template's for this repository's answers" 0 bash -c \
+    "[[ \"\$(grep -m1 '^AGENT_BRANCH_RE=' '$here/check.config' | cut -d\"'\" -f2)\" == \"\$(grep -m1 '^AGENT_BRANCH_RE=' std/check.config | cut -d\"'\" -f2)\" ]]"
 expect "repo: .claude/settings.json equals the template's except denyWrite" 0 bash -c "diff <(jq -S 'del(.sandbox.filesystem.denyWrite)' '$here/.claude/settings.json') <(jq -S 'del(.sandbox.filesystem.denyWrite)' none/.claude/settings.json)"
 expect "repo: .vale.ini sections equal the template's" 0 bash -c "diff <(sed -n '/^\[\*\.md\]/,\$p' '$here/.vale.ini') <(sed -n '/^\[\*\.md\]/,\$p' '$here/template/.vale.ini')"
 expect "repo: the Vale pins of check.config come from the template" 0 bash -c "cd '$here' && source ./check.config && [[ -n \$VALE_VERSION && \$VALE_SHA256 == \$(grep -oP '^VALE_SHA256=\"\K[0-9a-f]+' template/check.config.jinja) ]]"
@@ -591,6 +600,7 @@ expect "pr-size: small fix passes" 0 scripts/check pr-size origin/dev
 python3 -c "print('\n'.join(f'x{i} = {i}' for i in range(250)))" > src/t/big.py; G add -A; G commit -qm "fix(TST-1): big" --no-verify
 expect "pr-size: fix over FIX_MAX_LINES fails" 1 scripts/check pr-size origin/dev
 G checkout -q -b claude/big; expect "pr-size: same size on an agent branch is under PR_MAX_LINES" 0 scripts/check pr-size origin/dev
+expect "pr-size: the branch CI passes (fix/) sets the limit, not the checkout" 1 scripts/check pr-size origin/dev fix/TST-1-small
 G checkout -q fix/TST-1-small; G reset -q --hard HEAD~1; mkdir -p src/t/auth; echo "x = 1" > src/t/auth/login.py; G add -A; G commit -qm "fix(TST-1): auth" --no-verify
 expect "pr-size: fix touching SENSITIVE_PATHS fails" 1 scripts/check pr-size origin/dev
 
@@ -922,6 +932,35 @@ done; done; done; done
 # the failing case: a row that assumes the other level is red
 (cd lv-agentic-agentic-agentic-agentic && printf '2\tdev\tbash\tgit switch -c feat/APP-9-x\n' >> tests/hooks/project-cases.tsv \
     && expect "levels: a case that assumes ai-assist fails on an agentic project" 1 scripts/check hooks)
+
+echo "== feature_level and docs_level: feat/ and chore/ follow the level; a release tag stays a person's step"
+# hook <git-policy.sh> <command>: the hook as Claude Code runs it for a Bash command, in this project.
+hook() {
+    local c="${2//\\/\\\\}"; c="${c//\"/\\\"}"
+    printf '{"tool_name":"Bash","tool_input":{"command":"%s"}}' "$c" | CLAUDE_PROJECT_DIR="$PWD" bash "$1"
+}
+(
+cd std || exit 1
+expect "docs_level agentic: chore/ is an agent branch in check.config" 0 grep -q "^AGENT_BRANCH_RE='^(feat|fix|release|chore|claude)/" check.config
+expect "docs_level ai-assist: chore/ is not an agent branch in check.config" 1 grep -q '^AGENT_BRANCH_RE=.*chore' ../none/check.config
+expect "docs_level agentic: AGENTS.md lists docs and chores as agentic" 0 grep -qE '^\| Docs, chore, refactor .*\*\*agentic\*\*' AGENTS.md
+expect "docs_level ai-assist: AGENTS.md lists docs and chores as ai-assist" 0 grep -qE '^\| Docs, chore, refactor .*\*\*ai-assist\*\*' ../none/AGENTS.md
+expect_out "docs_level agentic: scripts/check hooks passes (cases rendered with these levels)" "PASS hooks" scripts/check hooks
+expect_out "feature_level agentic: pr-size counts a feat/ PR as agent work" "[0-9]+ changed lines" scripts/check pr-size HEAD feat/STD-1-x
+expect_out "feature_level ai-assist: pr-size leaves a feat/ PR alone" "not an agent branch" bash -c 'cd ../none && scripts/check pr-size HEAD feat/APP-1-x'
+expect_out "pr-size: the label agent makes any PR agent work" "[0-9]+ changed lines" bash -c 'cd ../none && scripts/check pr-size HEAD feat/APP-1-x "bug,agent"'
+# A clean main equal to origin/main with the release in CHANGELOG.md and a signing key: the tag is
+# still blocked, at every level (copier update reads the tags; a person tags).
+export GIT_CONFIG_GLOBAL=/dev/null
+git switch -q -c main
+printf '# Changelog\n\n## [1.2.0] - 2026-12-04\n\n- x\n' > CHANGELOG.md
+git add -A && G commit -q --no-verify -m "chore(release): v1.2.0"
+git update-ref refs/remotes/origin/main HEAD
+git config user.signingkey "$work/none-such.pub"
+expect "tag: a signed release tag on a ready main is blocked" 2 hook .claude/hooks/git-policy.sh 'git tag -s v1.2.0 -m "v1.2.0"'
+expect "tag: pushing a release tag from main is blocked" 2 hook .claude/hooks/git-policy.sh 'git push origin v1.2.0'
+expect "tag: settings deny gh release and gh pr merge" 0 jq -e '.permissions.deny | index("Bash(gh pr merge:*)") and index("Bash(gh release:*)")' .claude/settings.json
+)
 
 echo "== verify-package (network)"
 v="$here/template/scripts/verify-package"
