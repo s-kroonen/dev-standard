@@ -164,7 +164,14 @@ run_update() { # <name> <base tag> <stack>
     sections_const="$(grep -F 'Constraint: runs on Linux only.' "$d/CONSTITUTION.md")"
     local out rc
     if [[ -x "$d/scripts/update-standard" ]]; then
-        out="$(cd "$d" && PATH="$PATH" scripts/update-standard TST-9 --to "$cand" 2>&1)"; rc=$?
+        # A script before v0.4.1 has no main(): the update replaces it while it runs (issue 29), so the Upgrade
+        # notes say to start it from a copy. A script with main() runs in place.
+        if grep -q '^main() {' "$d/scripts/update-standard"; then
+            out="$(cd "$d" && PATH="$PATH" scripts/update-standard TST-9 --to "$cand" 2>&1)"; rc=$?
+        else
+            cp "$d/scripts/update-standard" "$work/$name.update-standard"
+            out="$(cd "$d" && PATH="$PATH" bash "$work/$name.update-standard" TST-9 --to "$cand" 2>&1)"; rc=$?
+        fi
         expect_out "$name: update-standard prints the report" "Report: dev-standard" echo "$out"
         expect_out "$name: update-standard names the commit message" "chore\(TST-9\): update dev-standard to $cand" echo "$out"
         [[ $rc -eq 0 ]] || { echo "   (update-standard exit $rc)"; strip <<<"$out" | tail -n 25 | sed 's/^/       /'; }
