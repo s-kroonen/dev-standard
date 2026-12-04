@@ -6,6 +6,24 @@ between its own and the new one; `scripts/update-standard` prints them. Versioni
 required check or a new manual step is a breaking change (minor while the major version is 0), and
 each breaking change ships a Copier migration or an upgrade note.
 
+## v0.4.1 (unreleased)
+
+### Fixed
+
+- `scripts/update-standard` survives its own replacement. `copier update` writes the new script
+  while the old one runs, and bash read on at the old byte offset of the new file (a syntax error
+  at the first update after v0.3.0, issue 29). The whole body sits in `main()` and the last line
+  calls it, so bash parses all of it before the first command.
+
+### Upgrade notes
+
+- Projects on v0.4.0 or older run the script that the update replaces: start it from a copy for
+  the jump to v0.4.1 or later:
+  `cp scripts/update-standard "${TMPDIR:-/tmp}/update-standard" && bash "${TMPDIR:-/tmp}/update-standard" <KEY-n> --to vX.Y.Z`.
+  An update that stopped with `syntax error near unexpected token` after Copier finished is
+  complete up to the post steps: `docs/process/updating.md` ("When an update stops after Copier")
+  lists the remaining ones.
+
 ## v0.4.0
 
 ### Fixed
