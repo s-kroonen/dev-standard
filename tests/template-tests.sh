@@ -551,6 +551,45 @@ expect "memory: ... but not a file that is not Markdown" 2 memedit "$long" "$fh/
 expect "memory: ... and not settings.json" 2 memedit "$long" "$fh/.claude/settings.json"
 )
 
+echo "== guardrail-watch.sh: a guardrail file changed by a script is caught after the fact"
+(
+gw="$work/gw"; rm -rf "$gw"; cp -r "$work/none" "$gw"; cd "$gw" || exit 1
+watch() { CLAUDE_PROJECT_DIR="$gw" bash .claude/hooks/guardrail-watch.sh "$@" </dev/null; }
+expect "watch: the first call records the baseline" 0 watch check
+expect "watch: the state file is under .git/dev-standard" 0 test -s .git/dev-standard/guardrails.state
+expect "watch: nothing changed passes" 0 watch check
+printf 'import sys\nopen("check.config", "a").write("# x\\n")\n' > /tmp/gw-script.py
+python3 -I /tmp/gw-script.py; rm -f /tmp/gw-script.py
+expect "watch: a script that edits check.config blocks (exit 2)" 2 watch check
+expect_out "watch: the output names the file" "modified: check\.config" watch check
+expect "watch: stop blocks the first time" 2 watch stop
+expect_out "watch: the second stop in a row ends in a message" "systemMessage" watch stop
+expect "watch: restore puts the file back" 0 watch restore
+expect "watch: restored, check passes" 0 watch check
+expect "watch: restored, the file equals the committed one" 0 git diff --quiet -- check.config
+echo x > src_file.txt
+expect "watch: a write outside the guardrails passes" 0 watch check
+rm -f src_file.txt
+echo "# person" >> check.config
+expect "watch: a person's edit before the next prompt blocks until recorded" 2 watch check
+watch record
+expect "watch: ... and passes after UserPromptSubmit records it" 0 watch check
+echo "# person" > .vale.ini.new; mkdir -p scripts; printf '#!/bin/sh\n' > scripts/added-by-script
+expect "watch: an added guardrail file blocks" 2 watch check
+expect_out "watch: the output names the added file" "added: scripts/added-by-script" watch check
+expect "watch: restore deletes the added file" 0 bash -c "cd '$gw' && CLAUDE_PROJECT_DIR='$gw' bash .claude/hooks/guardrail-watch.sh restore </dev/null && ! test -e scripts/added-by-script"
+rm -f .vale.ini.new
+rm -f scripts/setup
+expect "watch: a removed guardrail file blocks" 2 watch check
+expect_out "watch: the output names the removed file" "removed: scripts/setup" watch check
+watch restore; expect "watch: restore brings the removed file back, executable" 0 bash -c "cd '$gw' && test -x scripts/setup && CLAUDE_PROJECT_DIR='$gw' bash .claude/hooks/guardrail-watch.sh check </dev/null"
+chmod -x scripts/setup
+expect "watch: a lost executable bit blocks" 2 watch check
+watch restore
+)
+
+expect "watch: settings.json runs the hook on SessionStart, UserPromptSubmit, PostToolUse (Bash) and Stop, and denies writes to its state" 0 bash -c "cd '$work/none' && jq -e '([.hooks.SessionStart[].hooks[].command, .hooks.UserPromptSubmit[].hooks[].command, .hooks.PostToolUse[].hooks[].command, .hooks.Stop[].hooks[].command] | map(select(contains(\"guardrail-watch.sh\"))) | length) == 4 and (.sandbox.filesystem.denyWrite | index(\"./.git/dev-standard\"))' .claude/settings.json"
+
 echo "== this repository: its own checks, hooks and files"
 expect "repo: scripts/lint passes" 0 bash -c "cd '$here' && scripts/lint"
 expect "repo: scripts/check docs passes (writing rule on README, TODO, PLAN, preset, stacks, template docs)" 0 bash -c "cd '$here' && scripts/check docs"

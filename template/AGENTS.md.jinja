@@ -46,7 +46,9 @@ dependency, or exceed ~200 changed lines.
    before a git command (`.claude/hooks/git-policy.sh` blocks them).
 4. **Never weaken a check.** Guardrail files (`.guardrails`) are read-only for agents: CI, hooks,
    `scripts/`, scanner configs and exceptions, this file. The handover or PR describes the needed
-   change instead. `CONSTITUTION.md` may be edited only on the owner's request
+   change instead. Writing a guardrail file by any route (a script, an interpreter, a generated
+   file, a git command) counts as editing it; `.claude/hooks/guardrail-watch.sh` compares the files
+   after each Bash command and at the end of a turn. `CONSTITUTION.md` may be edited only on the owner's request
    (`/speckit-constitution` or by hand), never committed by an agent, then `scripts/sync-constitution`.
 5. **Security findings are fixed, not hidden.** A person decides on exceptions
    (`docs/security-exceptions.md`). `tests/security-canary/` holds planted bugs on purpose: never fix,

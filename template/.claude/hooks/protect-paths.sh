@@ -15,6 +15,7 @@ list="$root/.guardrails"
 [[ -f "$list" ]] || exit 0
 
 mapfile -t patterns < <(grep -vE '^[[:space:]]*(#|$)' "$list" | tr -d '\r')
+patterns+=('^\.git/dev-standard(/|$)')   # the state of guardrail-watch.sh
 msg="is a guardrail file (.guardrails): only a human maintainer changes it. Don't work around this; describe the change you need in your handover or PR."
 
 # --- Auto-memory ----------------------------------------------------------------------------------

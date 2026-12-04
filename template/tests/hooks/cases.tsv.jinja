@@ -186,6 +186,11 @@
 2	claude/x	edit	{HOME}/.claude/projects/{NAME}x/memory/note.md
 2	claude/x	edit	{HOME}/.claude/projects/memory/note.md
 2	claude/x	bash	echo x >> ~/.claude/projects/p/memory/note.md
+# protect-paths: the state of guardrail-watch.sh
+2	claude/x	edit	.git/dev-standard/guardrails.state
+2	claude/x	bash	echo x > .git/dev-standard/guardrails.state
+2	claude/x	bash	rm -rf .git/dev-standard
+0	claude/x	bash	cat .git/dev-standard/guardrails.state
 # input parsing: escaped quotes and backslashes in the JSON reach the rules decoded (jq, python3 and sed parsers)
 2	claude/x	bash	git commit -m "feat(APP-1): say \"hi\"" && git merge dev
 0	claude/x	bash	git commit -m "docs: the word \"merge\" and a back\\slash"

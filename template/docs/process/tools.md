@@ -66,6 +66,26 @@ scripts/check fast 2>&1 | tail -n 20
 
 Run it in a project without `.tools/bin`, so that Docker serves gitleaks.
 
+## What protects the guardrail files
+
+Three layers keep an agent away from the files in `.guardrails`:
+
+| Layer | Catches | Where it runs |
+|---|---|---|
+| `protect-paths.sh` (PreToolUse) | Edit and Write by path; shell commands whose words write a guardrail path | every Claude Code surface that runs hooks |
+| Sandbox `denyWrite` (`.claude/settings.json`) | every write of a Bash command, whatever the command text | Linux, macOS and WSL; not on native Windows, and not in every cloud session |
+| `guardrail-watch.sh` (SessionStart, UserPromptSubmit, PostToolUse on Bash, Stop) | a guardrail file that changed, appeared or disappeared between two calls, by any route | everywhere the hooks run |
+
+`sandbox.failIfUnavailable` stays `false`: native Windows has no sandbox, and `true` would stop the
+session there. Where the sandbox is missing, the command-text rule of `protect-paths.sh` and
+`guardrail-watch.sh` remain, and the CI job `guardrails` is the binding gate: it fails a PR that
+changes a guardrail file without the label `guardrail-change`.
+
+`guardrail-watch.sh` keeps its state in `.git/dev-standard/` (a guardrail path itself). A determined
+script can still rewrite that folder; the hook catches the usual routes (a generated script, `make`,
+an interpreter, a git command), and CI catches the rest. A person's edit between two prompts becomes
+the new state at the next prompt.
+
 ## "Could not run" messages
 
 A stage reports a finding when the tool exits with 1. Any other failure reads:

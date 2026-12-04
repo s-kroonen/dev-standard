@@ -42,6 +42,16 @@ each breaking change ships a Copier migration or an upgrade note.
 - `scripts/check hooks` replaces `{HOME}`, `{NAME}` and `{MEMORY}` in the path of an `edit` case, and
   runs every case with a throwaway home folder.
 
+### Added
+
+- `.claude/hooks/guardrail-watch.sh`: records the content hash and executable bit of every file that
+  matches `.guardrails` (`SessionStart`, `UserPromptSubmit`; state in `.git/dev-standard/`), and
+  compares after each Bash command (`PostToolUse`) and at `Stop`. A changed, added or removed
+  guardrail file exits 2 with the file names; `guardrail-watch.sh restore` puts the files back from
+  the recorded copies. A script, `make` or a generated file that writes a guardrail file is caught
+  (issue 15). `.git/dev-standard` is a guardrail path of `protect-paths.sh` and in the sandbox
+  `denyWrite` list. `docs/process/tools.md` says where the sandbox runs and what covers the rest.
+
 ### Upgrade notes
 
 - Projects on v0.4.0 or older run the script that the update replaces: start it from a copy for
