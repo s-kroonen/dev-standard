@@ -396,6 +396,9 @@ expect "commit-msg: a human Co-Authored-By trailer is accepted" 0 m $'feat(TST-3
 expect "commit-msg: a plain message is accepted" 0 m "feat(TST-4): add a thing"
 expect "pr-title: a watermark fails" 1 scripts/check pr-title "feat(TST-5): add a thing 🤖"
 echo "-- settings and hooks"
+expect "settings.json denies the merge, push, branch, review and label tools of GitHub MCP servers (any server name)" 0 jq -e '.permissions.deny as $d | (["merge_pull_request","push_files","create_or_update_file","delete_file","create_branch","pull_request_review_write","enable_pr_auto_merge","label_write"] | all(. as $t | $d | index("mcp__*__" + $t)))' .claude/settings.json
+expect "settings.json asks before issue_write and update_pull_request of GitHub MCP servers" 0 jq -e '.permissions.ask | (index("mcp__*__issue_write") and index("mcp__*__update_pull_request"))' .claude/settings.json
+expect "settings.json has no deny rule with parentheses on an mcp__ tool (Claude Code skips it)" 1 jq -e '.permissions | [.deny[], .ask[]] | any(startswith("mcp__") and contains("("))' .claude/settings.json
 expect "settings.json has the empty attribution" 0 jq -e '.attribution == {"commit": "", "pr": "", "sessionUrl": false}' .claude/settings.json
 expect "settings.json denies writes to .vale.ini and .vale" 0 jq -e '.sandbox.filesystem.denyWrite | (index("./.vale.ini") and index("./.vale"))' .claude/settings.json
 expect ".guardrails lists the Vale files" 0 grep -q '^\^\\.vale/' .guardrails
@@ -495,6 +498,101 @@ for kind in "github:$here/.github/workflows/ci.yml" "github:none/.github/workflo
     expect "guardrails ($label): the label allows it" 0 gj_run "$work/gj-yes" "$work/guard.sh" "$approved_yes" "$mode"
 done
 
+echo "== lefthook environment variables: the ones git-policy.sh blocks skip or replace the hooks, the others do not"
+if command -v lefthook >/dev/null 2>&1; then
+    lh="$work/lefthook-env"; rm -rf "$lh"; mkdir -p "$lh"
+    (
+    cd "$lh" || exit 1
+    git init -q -b dev; echo x > f; git add f; G commit -q -m init   # a pushed file, or the commands skip: no matching push files
+    printf 'pre-push:\n  commands:\n    gate:\n      run: echo GATE-RAN; exit 1\n' > lefthook.yml
+    printf 'pre-push:\n  commands:\n    other:\n      run: echo OTHER-CONFIG-RAN\n' > other.yml
+    printf '#!/bin/sh\nexit 0\n' > fake-lefthook; chmod +x fake-lefthook
+    lefthook install >/dev/null 2>&1
+    prepush() { env "$@" sh .git/hooks/pre-push origin url </dev/null 2>&1 | tr -d '\0'; return "${PIPESTATUS[0]}"; }   # what git runs on a push
+    expect "lefthook: the gate runs and fails without a variable" 1 prepush X=1
+    for v in LEFTHOOK=0 LEFTHOOK=false LEFTHOOK_EXCLUDE=gate LEFTHOOK_CONFIG=other.yml "LEFTHOOK_BIN=$lh/fake-lefthook"; do
+        expect "lefthook: ${v%%=*} skips or replaces the hooks (git-policy.sh blocks it)" 0 prepush "$v"
+    done
+    for v in LEFTHOOK_QUIET=1 LEFTHOOK_VERBOSE=1 LEFTHOOK_OUTPUT=false LEFTHOOK_NO_AUTO_INSTALL=1 LEFTHOOK_SKIP=gate HUSKY=0; do
+        expect "lefthook: ${v%%=*} leaves the gate in place" 1 prepush "$v"
+    done
+    )
+else echo "skip lefthook environment variables (lefthook is not on PATH: scripts/setup)"; fi
+
+echo "== auto-memory: protect-paths.sh allows Markdown notes in this project's memory folder, derived from the repository"
+(
+mh="$work/none/.claude/hooks"
+fh="$work/mem-home"; rm -rf "$fh" "$work/mem repo.x" "$work/mem-worktree" "$work/mem-config"; mkdir -p "$fh" "$work/mem repo.x"
+gname() { python3 -I -c 'import os, re, sys; print(re.sub("[^A-Za-z0-9]", "-", os.path.realpath(sys.argv[1])))' "$1"; }   # the documented derivation, computed apart from the hook
+memedit() { local root="$1" path="$2"; shift 2; printf '{"tool_name":"Write","tool_input":{"file_path":"%s"}}' "$path" | env HOME="$fh" CLAUDE_CONFIG_DIR= CLAUDE_CODE_PROJECT_DIR_NAME= CLAUDE_CODE_REMOTE_MEMORY_DIR= "$@" CLAUDE_PROJECT_DIR="$root" bash "$mh/protect-paths.sh"; }
+r="$work/mem repo.x"
+cd "$r" && git init -q -b dev && G commit -q --allow-empty -m init && cp "$work/none/.guardrails" .
+n="$(gname "$r")"
+expect "memory: a note in the folder of a path with spaces and dots is allowed ($n)" 0 memedit "$r" "$fh/.claude/projects/$n/memory/note.md"
+expect "memory: MEMORY.md is allowed" 0 memedit "$r" "$fh/.claude/projects/$n/memory/MEMORY.md"
+expect "memory: a file that is not Markdown is blocked" 2 memedit "$r" "$fh/.claude/projects/$n/memory/run.sh"
+expect "memory: another project's memory is blocked" 2 memedit "$r" "$fh/.claude/projects/-tmp-other/memory/note.md"
+expect "memory: settings.json is blocked" 2 memedit "$r" "$fh/.claude/settings.json"
+expect "memory: a .. path out of the memory folder is blocked" 2 memedit "$r" "$fh/.claude/projects/$n/memory/../../../CLAUDE.md"
+# a worktree shares the memory folder of the main repository
+G worktree add -q "$work/mem-worktree" -b wt >/dev/null 2>&1; cp "$work/none/.guardrails" "$work/mem-worktree/"
+expect "memory: a worktree uses the memory folder of the main repository" 0 memedit "$work/mem-worktree" "$fh/.claude/projects/$n/memory/note.md"
+expect "memory: a worktree does not get a folder of its own" 2 memedit "$work/mem-worktree" "$fh/.claude/projects/$(gname "$work/mem-worktree")/memory/note.md"
+# CLAUDE_CONFIG_DIR moves the projects folder; CLAUDE_CODE_PROJECT_DIR_NAME names the project folder (only beside it)
+cfg="$work/mem-config"; mkdir -p "$cfg"
+expect "memory: CLAUDE_CONFIG_DIR is used" 0 memedit "$r" "$cfg/projects/$n/memory/note.md" CLAUDE_CONFIG_DIR="$cfg"
+expect "memory: the default folder is blocked when CLAUDE_CONFIG_DIR points elsewhere" 2 memedit "$r" "$fh/.claude/projects/$n/memory/note.md" CLAUDE_CONFIG_DIR="$cfg"
+expect "memory: CLAUDE_CODE_PROJECT_DIR_NAME names the folder beside CLAUDE_CONFIG_DIR" 0 memedit "$r" "$cfg/projects/work/memory/note.md" CLAUDE_CONFIG_DIR="$cfg" CLAUDE_CODE_PROJECT_DIR_NAME=work
+expect "memory: the derived name in the home folder is blocked then" 2 memedit "$r" "$fh/.claude/projects/$n/memory/note.md" CLAUDE_CONFIG_DIR="$cfg" CLAUDE_CODE_PROJECT_DIR_NAME=work
+expect "memory: CLAUDE_CODE_PROJECT_DIR_NAME without CLAUDE_CONFIG_DIR is ignored (the derived name counts)" 0 memedit "$r" "$fh/.claude/projects/$n/memory/note.md" CLAUDE_CODE_PROJECT_DIR_NAME=work
+expect "memory: an invalid CLAUDE_CODE_PROJECT_DIR_NAME is ignored (the derived name counts)" 0 memedit "$r" "$cfg/projects/$n/memory/note.md" CLAUDE_CONFIG_DIR="$cfg" CLAUDE_CODE_PROJECT_DIR_NAME="a/b"
+expect "memory: ... and then the name that CLAUDE_CODE_PROJECT_DIR_NAME held is not a memory folder (blocked in the home folder)" 2 memedit "$r" "$fh/.claude/projects/a-b/memory/note.md" CLAUDE_CONFIG_DIR="$cfg" CLAUDE_CODE_PROJECT_DIR_NAME="a/b"
+# a name over 200 characters is cut and hashed by Claude Code: the hook allows the memory folders of any project, Markdown only
+long="$work/$(printf 'd%.0s' {1..210})"; mkdir -p "$long"; (cd "$long" && git init -q -b dev); cp "$work/none/.guardrails" "$long/"
+expect "memory: a path over 200 characters allows the memory folder of any project (the hash cannot be derived)" 0 memedit "$long" "$fh/.claude/projects/anything-hashed/memory/note.md"
+expect "memory: ... but not a file that is not Markdown" 2 memedit "$long" "$fh/.claude/projects/anything-hashed/memory/run.sh"
+expect "memory: ... and not settings.json" 2 memedit "$long" "$fh/.claude/settings.json"
+)
+
+echo "== guardrail-watch.sh: a guardrail file changed by a script is caught after the fact"
+(
+gw="$work/gw"; rm -rf "$gw"; cp -r "$work/none" "$gw"; cd "$gw" || exit 1
+watch() { CLAUDE_PROJECT_DIR="$gw" bash .claude/hooks/guardrail-watch.sh "$@" </dev/null; }
+expect "watch: the first call records the baseline" 0 watch check
+expect "watch: the state file is under .git/dev-standard" 0 test -s .git/dev-standard/guardrails.state
+expect "watch: nothing changed passes" 0 watch check
+printf 'import sys\nopen("check.config", "a").write("# x\\n")\n' > /tmp/gw-script.py
+python3 -I /tmp/gw-script.py; rm -f /tmp/gw-script.py
+expect "watch: a script that edits check.config blocks (exit 2)" 2 watch check
+expect_out "watch: the output names the file" "modified: check\.config" watch check
+expect "watch: stop blocks the first time" 2 watch stop
+expect_out "watch: the second stop in a row ends in a message" "systemMessage" watch stop
+expect "watch: restore puts the file back" 0 watch restore
+expect "watch: restored, check passes" 0 watch check
+expect "watch: restored, the file equals the committed one" 0 git diff --quiet -- check.config
+echo x > src_file.txt
+expect "watch: a write outside the guardrails passes" 0 watch check
+rm -f src_file.txt
+echo "# person" >> check.config
+expect "watch: a person's edit before the next prompt blocks until recorded" 2 watch check
+watch record
+expect "watch: ... and passes after UserPromptSubmit records it" 0 watch check
+echo "# person" > .vale.ini.new; mkdir -p scripts; printf '#!/bin/sh\n' > scripts/added-by-script
+expect "watch: an added guardrail file blocks" 2 watch check
+expect_out "watch: the output names the added file" "added: scripts/added-by-script" watch check
+expect "watch: restore deletes the added file" 0 bash -c "cd '$gw' && CLAUDE_PROJECT_DIR='$gw' bash .claude/hooks/guardrail-watch.sh restore </dev/null && ! test -e scripts/added-by-script"
+rm -f .vale.ini.new
+rm -f scripts/setup
+expect "watch: a removed guardrail file blocks" 2 watch check
+expect_out "watch: the output names the removed file" "removed: scripts/setup" watch check
+watch restore; expect "watch: restore brings the removed file back, executable" 0 bash -c "cd '$gw' && test -x scripts/setup && CLAUDE_PROJECT_DIR='$gw' bash .claude/hooks/guardrail-watch.sh check </dev/null"
+chmod -x scripts/setup
+expect "watch: a lost executable bit blocks" 2 watch check
+watch restore
+)
+
+expect "watch: settings.json runs the hook on SessionStart, UserPromptSubmit, PostToolUse (Bash) and Stop, and denies writes to its state" 0 bash -c "cd '$work/none' && jq -e '([.hooks.SessionStart[].hooks[].command, .hooks.UserPromptSubmit[].hooks[].command, .hooks.PostToolUse[].hooks[].command, .hooks.Stop[].hooks[].command] | map(select(contains(\"guardrail-watch.sh\"))) | length) == 4 and (.sandbox.filesystem.denyWrite | index(\"./.git/dev-standard\"))' .claude/settings.json"
+
 echo "== this repository: its own checks, hooks and files"
 expect "repo: scripts/lint passes" 0 bash -c "cd '$here' && scripts/lint"
 expect "repo: scripts/check docs passes (writing rule on README, TODO, PLAN, preset, stacks, template docs)" 0 bash -c "cd '$here' && scripts/check docs"
@@ -502,7 +600,7 @@ expect_out "repo: scripts/check hooks passes" "PASS hooks" bash -c "cd '$here' &
 expect "repo: workflows have no zizmor findings" 0 uvx zizmor@1.33.1 --offline --min-severity medium "$here/.github/workflows/"
 expect "repo: commit-msg uses the key STD" 1 bash -c "cd '$here' && printf 'feat(APP-1): x\n' > '$work/m' && scripts/check commit-msg '$work/m'"
 expect "repo: commit-msg accepts STD" 0 bash -c "cd '$here' && printf 'feat(STD-81): x\n' > '$work/m' && scripts/check commit-msg '$work/m'"
-for f in format-file lint-file parse-input protect-paths run-checks git-policy; do
+for f in format-file lint-file parse-input protect-paths run-checks git-policy guardrail-watch; do
     expect "repo: .claude/hooks/$f.sh equals the rendered template hook" 0 cmp "$here/.claude/hooks/$f.sh" "none/.claude/hooks/$f.sh"
 done
 expect "repo: .claude/settings.json equals the template's except denyWrite" 0 bash -c "diff <(jq -S 'del(.sandbox.filesystem.denyWrite)' '$here/.claude/settings.json') <(jq -S 'del(.sandbox.filesystem.denyWrite)' none/.claude/settings.json)"

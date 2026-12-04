@@ -81,7 +81,11 @@ tool, no session link, no "generated with" line); the role of AI is described he
 [AGENTS.md](AGENTS.md), once. Agent work stays traceable through its branch (`claude/`, `ccr-`, the
 agentic work types), the pull request label `agent` and the bot author of Action commits. The rules
 every AI tool follows are in [AGENTS.md](AGENTS.md); the files that check and constrain them are
-listed in [`.guardrails`](.guardrails).
+listed in [`.guardrails`](.guardrails). Connectors and MCP servers fall under the same rules as the
+shell: the deny list of `.claude/settings.json` and `git-policy.sh` cover merges, labels, releases,
+tags and file writes through a GitHub or GitLab tool. The labels `test-change`, `large-change` and
+`guardrail-change` stay a person's: CI cannot tell an agent that holds the owner's token from the
+owner, so a check of who set a label needs a separate agent identity (a GitHub App or a bot account).
 
 ## Releases
 

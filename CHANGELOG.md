@@ -6,6 +6,72 @@ between its own and the new one; `scripts/update-standard` prints them. Versioni
 required check or a new manual step is a breaking change (minor while the major version is 0), and
 each breaking change ships a Copier migration or an upgrade note.
 
+## v0.4.1 (unreleased)
+
+### Fixed
+
+- `scripts/update-standard` survives its own replacement. `copier update` writes the new script
+  while the old one runs, and bash read on at the old byte offset of the new file (a syntax error
+  at the first update after v0.3.0, issue 29). The whole body sits in `main()` and the last line
+  calls it, so bash parses all of it before the first command.
+
+- `.claude/hooks/git-policy.sh` blocks the environment variables that switch the git hooks off or
+  replace them: `LEFTHOOK=`, `LEFTHOOK_EXCLUDE=`, `LEFTHOOK_CONFIG=`, `LEFTHOOK_BIN=`,
+  `LEFTHOOK_SKIP=` and `HUSKY=`, as a prefix, after `env`, and after `export`, `declare -x` or
+  `set -a`. `LEFTHOOK_QUIET`, `LEFTHOOK_VERBOSE` and `LEFTHOOK_OUTPUT` pass. `git -c "core.hookspath=..."`
+  (quoted or in another case) is blocked like `-c core.hooksPath` (issue 16).
+
+- `.claude/hooks/protect-paths.sh` reads a shell command as the shell does, so a read does not
+  count as a write: `sed -n 1,60p scripts/repo-settings` (the old pattern took `-settings` for
+  `-i`), and a redirect to a scratch file next to a command that names a guardrail path. A redirect,
+  `tee`, `cp` (last path or `-t`), `mv`, `rm`, `truncate`, `chmod`, `ln`, `install`, `dd of=`,
+  `sed -i` and `git checkout|restore|rm|mv|apply|stash|reset` count when their target is a guardrail
+  path, also with `./`, `..` and a variable that the command sets to one. Shells and interpreters
+  with `-c`/`-e`, `eval`, `xargs`, `env`, `sudo` and `awk` keep the text rule. `git-policy.sh` lets
+  `git config --get`, `--get-all`, `--get-regexp`, `--list`, `--show-origin` and `--show-scope` pass.
+  Text inside quotes still counts (issue 4; by design for `bash -c` and `python3 -c`): issue and PR
+  text goes through `--body-file`.
+
+- `.claude/hooks/protect-paths.sh` allows Write and Edit of Markdown files in the auto-memory folder
+  of this project, `~/.claude/projects/<project>/memory/` (or under `CLAUDE_CONFIG_DIR`), where
+  `<project>` is the repository root with every character outside A-Z, a-z and 0-9 replaced by `-`
+  (`CLAUDE_CODE_PROJECT_DIR_NAME` beside `CLAUDE_CONFIG_DIR` names it instead; a worktree uses the
+  main repository). A path over 200 characters gets a hash from Claude Code that the hook cannot
+  derive: then the memory folder of any project is allowed, Markdown only. Settings, hooks,
+  `CLAUDE.md`, other files and other projects stay blocked (issue 5).
+- `scripts/check hooks` replaces `{HOME}`, `{NAME}` and `{MEMORY}` in the path of an `edit` case, and
+  runs every case with a throwaway home folder.
+
+- `.claude/settings.json` denies the GitHub MCP tools that merge, push, branch, approve or label, for
+  every server name: `mcp__*__merge_pull_request`, `push_files`, `create_or_update_file`,
+  `delete_file`, `create_branch`, `pull_request_review_write`, `enable_pr_auto_merge`, `label_write`,
+  `create_repository_ruleset`, `delete_repository` and `actions_run_trigger`; it asks before
+  `issue_write` and `update_pull_request`. `git-policy.sh` blocks `gh api` writes (a method of PUT,
+  POST, PATCH or DELETE, or a field without `-X GET`) to the endpoints for merges, labels, releases,
+  refs, tags, contents, reviews, rulesets, branch protection, secrets, environments, collaborators
+  and webhooks, and GraphQL mutations of the same kind. Reads, issues, PRs and comments pass.
+  `AGENTS.md` and the README say that connectors and MCP servers follow the shell rules and that a
+  check of who set a label needs a separate agent identity (issue 17).
+
+### Added
+
+- `.claude/hooks/guardrail-watch.sh`: records the content hash and executable bit of every file that
+  matches `.guardrails` (`SessionStart`, `UserPromptSubmit`; state in `.git/dev-standard/`), and
+  compares after each Bash command (`PostToolUse`) and at `Stop`. A changed, added or removed
+  guardrail file exits 2 with the file names; `guardrail-watch.sh restore` puts the files back from
+  the recorded copies. A script, `make` or a generated file that writes a guardrail file is caught
+  (issue 15). `.git/dev-standard` is a guardrail path of `protect-paths.sh` and in the sandbox
+  `denyWrite` list. `docs/process/tools.md` says where the sandbox runs and what covers the rest.
+
+### Upgrade notes
+
+- Projects on v0.4.0 or older run the script that the update replaces: start it from a copy for
+  the jump to v0.4.1 or later:
+  `cp scripts/update-standard "${TMPDIR:-/tmp}/update-standard" && bash "${TMPDIR:-/tmp}/update-standard" <KEY-n> --to vX.Y.Z`.
+  An update that stopped with `syntax error near unexpected token` after Copier finished is
+  complete up to the post steps: `docs/process/updating.md` ("When an update stops after Copier")
+  lists the remaining ones.
+
 ## v0.4.0
 
 ### Fixed

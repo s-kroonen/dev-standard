@@ -164,7 +164,14 @@ run_update() { # <name> <base tag> <stack>
     sections_const="$(grep -F 'Constraint: runs on Linux only.' "$d/CONSTITUTION.md")"
     local out rc
     if [[ -x "$d/scripts/update-standard" ]]; then
-        out="$(cd "$d" && PATH="$PATH" scripts/update-standard TST-9 --to "$cand" 2>&1)"; rc=$?
+        # A script before v0.4.1 has no main(): the update replaces it while it runs (issue 29), so the Upgrade
+        # notes say to start it from a copy. A script with main() runs in place.
+        if grep -q '^main() {' "$d/scripts/update-standard"; then
+            out="$(cd "$d" && PATH="$PATH" scripts/update-standard TST-9 --to "$cand" 2>&1)"; rc=$?
+        else
+            cp "$d/scripts/update-standard" "$work/$name.update-standard"
+            out="$(cd "$d" && PATH="$PATH" bash "$work/$name.update-standard" TST-9 --to "$cand" 2>&1)"; rc=$?
+        fi
         expect_out "$name: update-standard prints the report" "Report: dev-standard" echo "$out"
         expect_out "$name: update-standard names the commit message" "chore\(TST-9\): update dev-standard to $cand" echo "$out"
         [[ $rc -eq 0 ]] || { echo "   (update-standard exit $rc)"; strip <<<"$out" | tail -n 25 | sed 's/^/       /'; }
@@ -251,15 +258,38 @@ second_hop() {
     sed -i 's|^    checks it: `scripts/check docs`; a PR body is checked with `scripts/check pr-text`.$|&\n12. **Hop rule.** The synthetic release adds this rule.|' template/AGENTS.md.jinja
     sed -i 's/^PR_MAX_LINES=800 /PR_MAX_LINES=900 /' template/check.config.jinja
     printf '\nThe synthetic release changes the preset.\n' >> speckit-preset/commands/speckit.bug.assess.md
+    # A longer line before the Copier call: the update replaces scripts/update-standard while it runs (issue 29).
+    sed -i 's|^    bold "update-standard: \$current -> \$target on \$branch"$|&\n    : "synthetic release: this line makes scripts/update-standard longer before the Copier call, so a script that bash reads in pieces fails after the update replaced it"|' template/scripts/update-standard
+    grep -q '^    : "synthetic release' template/scripts/update-standard
     printf '# Changelog\n\n## %s\n\n### Changed\n\n- Synthetic release for the update test.\n\n### Upgrade notes\n\n- Synthetic note: nothing to do.\n' "$next" > CHANGELOG.new
     sed -n "/^## $cand/,\$p" CHANGELOG.md >> CHANGELOG.new; mv CHANGELOG.new CHANGELOG.md
     git add -A && G commit -q -m "synthetic $next" && git tag -f "$next" >/dev/null
     ) || { echo "FAIL $name: cannot build the synthetic release" | tee -a "$res"; return; }
+    # The same hop from the previous release: its scripts/update-standard is the one replaced while it runs.
+    local old="$work/up-hop-old" oc="$work/up-hop-copy" tmpcopy="$work/update-standard.copy"
+    local o
+    for o in "$old" "$oc"; do
+        copier copy --trust --defaults --vcs-ref "$prev" "$src" "$o" --data project_name=U --data issue_key=TST --data stack=none --data platform=github >"$o.gen.log" 2>&1 \
+            && commit_all "$o" "init" \
+            || echo "FAIL $name: generation of $o from $prev failed" | tee -a "$res"
+    done
     local before_proj; before_proj="$(cd "$d" && sha256sum project.config README.md | tr '\n' ' ')"
     local out rc
     out="$(cd "$d" && scripts/update-standard TST-10 --to "$next" 2>&1)"; rc=$?
     expect "$name: update-standard exits 0" 0 test "$rc" -eq 0
     [[ $rc -eq 0 ]] || strip <<<"$out" | tail -n 30 | sed 's/^/       /'
+    expect "$name: the script of $cand is longer after the hop (it replaced itself while it ran)" 0 bash -c "[ \$(wc -c < '$d/scripts/update-standard') -gt \$(git -C '$src' show '$cand:template/scripts/update-standard' | wc -c) ]"
+    # Issue 29: the script of $prev reads on at an old offset of the replaced file and fails; a copy survives.
+    if [[ -x "$old/scripts/update-standard" ]]; then
+        out_old="$(cd "$old" && scripts/update-standard TST-12 --to "$next" 2>&1)"; rc_old=$?
+        expect "$name: the script of $prev fails when the update replaces it (issue 29)" 0 test "$rc_old" -ne 0
+        expect_out "$name: the failure is a bash read error, not a report" "syntax error|command not found|unexpected" echo "$out_old"
+        expect "$name: the failed run printed no report" 1 grep -q "Report: dev-standard" <<<"$out_old"
+        cp "$oc/scripts/update-standard" "$tmpcopy"
+        out_copy="$(cd "$oc" && bash "$tmpcopy" TST-13 --to "$next" 2>&1)"; rc_copy=$?
+        expect "$name: the script of $prev run from a copy finishes (the Upgrade note)" 0 test "$rc_copy" -eq 0
+        expect_out "$name: the run from a copy prints the report" "Report: dev-standard" echo "$out_copy"
+    else echo "FAIL $name: $prev has no scripts/update-standard" | tee -a "$res"; fi
     expect_out "$name: the report has the upgrade note of $next" "Synthetic note: nothing to do" echo "$out"
     expect_out "$name: the report says no repo-settings change" "scripts/repo-settings apply is not needed" echo "$out"
     expect_out "$name: the report lists the changed guardrail files" "Changed guardrail files" echo "$out"

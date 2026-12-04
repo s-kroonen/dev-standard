@@ -1054,6 +1054,12 @@ hooks() {
     command -v python3 >/dev/null 2>&1 && python3 -I -c 'import json' >/dev/null 2>&1 && parsers+=(python)
     # type -P: the jq binary the hooks call, not the wrapper function at the top of this script.
     type -P jq >/dev/null 2>&1 && parsers+=(jq)
+    # Auto-memory cases name the folder with placeholders: {HOME} is a home folder of the throwaway run,
+    # {NAME} the project folder name of the repository (every character outside A-Za-z0-9 as -), {MEMORY} the memory folder.
+    local home; home="$(mktemp -d)"   # outside the project: a home folder inside it would not be "outside"
+    local pname
+    pname="$(git -C "$work" rev-parse --path-format=absolute --show-toplevel 2>/dev/null | sed 's/[^A-Za-z0-9]/-/g')"
+    local hookenv=(HOME="$home" CLAUDE_CONFIG_DIR= CLAUDE_CODE_PROJECT_DIR_NAME= CLAUDE_CODE_REMOTE_MEMORY_DIR=)
     local want branch kind arg input got bad=() n=0
     cd "$work" || return
     for parser in "${parsers[@]}"; do
@@ -1063,20 +1069,22 @@ hooks() {
             [[ -z "$want" || "$want" == \#* ]] && continue
             git -C "$work" switch -q -C "$branch" 2>/dev/null
             if [[ "$kind" == edit ]]; then
-                input="{\"tool_name\":\"Edit\",\"tool_input\":{\"file_path\":\"$(json_str "$work/$arg")\"}}"
-                got=0; HOOK_PARSER="$parser" CLAUDE_PROJECT_DIR="$work" bash "$ROOT/.claude/hooks/protect-paths.sh" <<<"$input" >/dev/null 2>&1 || got=$?
+                arg="${arg//\{HOME\}/$home}"; arg="${arg//\{NAME\}/$pname}"; arg="${arg//\{MEMORY\}/$home/.claude/projects/$pname/memory}"
+                [[ "$arg" == /* ]] || arg="$work/$arg"
+                input="{\"tool_name\":\"Edit\",\"tool_input\":{\"file_path\":\"$(json_str "$arg")\"}}"
+                got=0; env "${hookenv[@]}" HOOK_PARSER="$parser" CLAUDE_PROJECT_DIR="$work" bash "$ROOT/.claude/hooks/protect-paths.sh" <<<"$input" >/dev/null 2>&1 || got=$?
             else
                 input="{\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"$(json_str "$arg")\"}}"
                 got=0
-                HOOK_PARSER="$parser" CLAUDE_PROJECT_DIR="$work" bash "$ROOT/.claude/hooks/protect-paths.sh" <<<"$input" >/dev/null 2>&1 || got=$?
-                [[ $got -eq 0 ]] && { HOOK_PARSER="$parser" CLAUDE_PROJECT_DIR="$work" bash "$ROOT/.claude/hooks/git-policy.sh" <<<"$input" >/dev/null 2>&1 || got=$?; }
+                env "${hookenv[@]}" HOOK_PARSER="$parser" CLAUDE_PROJECT_DIR="$work" bash "$ROOT/.claude/hooks/protect-paths.sh" <<<"$input" >/dev/null 2>&1 || got=$?
+                [[ $got -eq 0 ]] && { env "${hookenv[@]}" HOOK_PARSER="$parser" CLAUDE_PROJECT_DIR="$work" bash "$ROOT/.claude/hooks/git-policy.sh" <<<"$input" >/dev/null 2>&1 || got=$?; }
             fi
             n=$((n + 1))
             [[ "$got" == "$want" ]] || bad+=("[$parser][$branch] $arg (exit $got, want $want)")
         done < <(cat "$ROOT/$cases" "$ROOT/tests/hooks/project-cases.tsv" 2>/dev/null)
     done
     cd "$ROOT" || return
-    rm -rf "$work"
+    rm -rf "$work" "$home"
     if [[ ${#bad[@]} -eq 0 ]]; then pass "hooks ($((n / ${#parsers[@]})) cases x ${#parsers[@]} parsers: ${parsers[*]})"; else printf '  %s\n' "${bad[@]}"; fail "hooks"; fi
 }
 
